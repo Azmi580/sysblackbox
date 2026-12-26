@@ -1,0 +1,87 @@
+# Konteyner denemeleri
+
+Rootless podman 3.4.4 ile, resmi `ubuntu` ve `ros` imajlarında, 27 Aralık 2026. "Geçti" yalnız burada gerçekten
+çalıştırılan adım için yazılır. Ubuntu denemelerinin kaynağı commit `36d0577`, ROS denemelerininki `91e8f33`.
+
+Yinelemek için: `konteyner/dene.sh` (hepsi), `konteyner/dene.sh 24.04 jazzy` (seçerek),
+`COMMIT=HEAD konteyner/dene.sh` (yarım kalmış değişiklikler karışmadan).
+
+## Ubuntu
+
+| Madde | 22.04 | 24.04 | 26.04 | 20.04 |
+|---|---|---|---|---|
+| **Tek paket:** 22.04'te üretilen `.deb`, değiştirilmeden | **geçti** | **geçti** | **geçti** | **kurulmadı** |
+| Rust | 1.91 (dağıtım) | 1.97 (dağıtım) | 1.97 (dağıtım) | rustup (depodaki en yeni 1.80, gereken 1.85) |
+| Yerel derleme | geçti | geçti | geçti | penceresiz geçti |
+| Birim testleri | 290 geçti | 290 geçti | 290 geçti | penceresiz 245 geçti |
+| Yerel `.deb` üretimi, `denetle.sh` | geçti | geçti | geçti | yapılmadı |
+| Yerel `.deb` ile kurma, çalıştırma, kaldırma | geçti | geçti | geçti | yapılmadı |
+| Ajan `--bir-kez` | geçti | geçti | geçti | geçti (yerel derleme) |
+
+Her sistemde 2 test atlandı: canlı UDisks2 ve power-profiles-daemon isterler.
+
+### Tek paket ayrıntısı
+
+| Adım | 22.04 | 24.04 | 26.04 |
+|---|---|---|---|
+| `apt install ./paket.deb` (temiz imaj) | geçti | geçti | geçti |
+| `dpkg -V`, `ldd` | geçti | geçti | geçti |
+| Pencere `--demo`, 7 sayfanın her biri, Xvfb | geçti | geçti | geçti |
+| Ajan ve pencere birlikte, demosuz | geçti | geçti | geçti |
+| GTK uyarısı veya hatası | yok | yok | yok |
+| Kaldırınca sistemde kalan dosya | yok | yok | yok |
+| GTK / libadwaita / glibc | 4.6.9 / 1.1.7 / 2.35 | 4.14.5 / 1.5.0 / 2.39 | 4.22.4 / 1.9.1 / 2.43 |
+
+- Paketin 22.04'te üretilmesi şarttır: glibc yalnız ileriye uyumludur.
+- 24.04'te adı değişen paketler (`libglib2.0-0` yerine `libglib2.0-0t64`) eski adı da sağladığı için `Depends`
+  değişmeden çözülür.
+- Kaldırınca ev klasöründe kara kutu kayıtları (`~/.local/state/sistem-paneli`) kalır.
+
+### 20.04
+
+Tek paket şu bağımlılıklarda durur: `libc6 >= 2.35` (20.04'te 2.31), `libgtk-4-1` ve `libadwaita-1-0` (depoda yok).
+
+Pencere için seçenekler; hiçbiri denenmedi:
+
+| Seçenek | Değerlendirme |
+|---|---|
+| Yalnız ajan ve ROS köprüsü | En gerçekçisi. Derlenip çalıştığı denendi; 20.04'te üretilen ayrı bir paket gerekir |
+| GTK4'ü pakete gömmek | GTK 4.6.9 GLib 2.66, Pango 1.50, Wayland 1.20 ister; 20.04'te 2.64, 1.44, 1.18 var. Bunları da derleyip güvenlik güncellemelerini üstlenmek gerekir |
+| Flatpak | Kitaplık sorununu çözer. Ama uygulama kendi süreç alanında çalışır: işlem listesi ve sonlandırma ana makineyi göremez |
+
+## ROS
+
+Konteynerler ağsız çalıştı.
+
+| Madde | Humble | Jazzy | Lyrical | Noetic |
+|---|---|---|---|---|
+| Python | 3.10 | 3.12 | 3.14 | 3.8 |
+| Birim testleri | geçti | geçti | geçti | geçti |
+| Canlı test, Fast DDS | geçti | geçti | geçti | ROS 1 |
+| Canlı test, CycloneDDS | geçti | geçti | geçti | ROS 1 |
+| Canlı testler, roscore (`ros1/`) | ROS 2 | ROS 2 | ROS 2 | geçti |
+| `ros/baslat.sh` dağıtımı kendisi buluyor | geçti | geçti | geçti | geçti |
+
+Aynı makinede birden çok ROS dağıtımı kurulu durum denenmedi.
+
+## Konteyner sayfası
+
+Rootless podman konteynerinin ana makinedeki yolu:
+
+    /sys/fs/cgroup/user.slice/user-UID.slice/user@UID.service/user.slice/libpod-<kimlik>.scope/container
+
+- `crates/kaynaklar` konteyneri buldu; işlemci yüzdesi ve bellek doğru okundu.
+- **Hata:** bellek sınırı "yok" görünüyor. `crun` sınırı `.scope` altındaki `container` grubuna yazıyor, kod ise
+  `.scope` düzeyine bakıyor. Alt grubu da okuyan yama kopyada denendi, sınır doğru okundu.
+- Disk hızı görünmüyor: Ubuntu 22.04 kullanıcıya yalnız `memory` ve `pids` denetleyicisini açıyor. Bu beklenen durum.
+
+## Denenmeyenler
+
+Gerçek GNOME oturumu ve üst bar simgesi, Wayland, oturum açılışında başlama, NVIDIA, önerilen paketlerle
+(`Recommends`) gerçek kurulum, Docker, root ile çalışan podman, `sysblackbox-ros` ve `sysblackbox-watt` paketleri.
+
+## Ortam notları
+
+- 22.04'ün podman/crun sürümü yeni `fchmodat2` çağrısını yanlış kodla reddediyor; 24.04 ve 26.04 içinde `tar` ve
+  `dpkg-deb -x` hata veriyor. `ic/ortak.sh` bunu yalnız deneme konteynerinde aşar; paketle ilgisi yoktur.
+- `--cpus` rootless modda kullanılamadı; onun yerine her konteyner iki çekirdeğe bağlandı.
