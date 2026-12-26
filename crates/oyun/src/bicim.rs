@@ -19,8 +19,13 @@
 //! ayraç satırları eklenir. 0.6.8 ile 0.6.9'un başlığı aynı, birimi farklıdır; bu yüzden birim
 //! `fps * frametime` çarpımından anlaşılır: milisaniyede 1000, mikrosaniyede 1.000.000 dolayındadır.
 
-/// Bundan uzun kare süresi ölçüm sayılmaz. MangoHud ilk karede bilgisayarın açık kalma süresini yazabilir.
+/// Bundan uzun kare süresi ölçüm sayılmaz.
 const EN_UZUN_KARE_MS: f64 = 600_000.0;
+/// Bir mikrosaniye: eski sürümlerin yazabildiği en küçük değer. Altı sonsuz FPS'e gider.
+const EN_KISA_KARE_MS: f64 = 0.001;
+/// Kare, kayıt başlamadan en çok bu kadar önce başlamış olabilir. MangoHud ilk karede `last_present_time`
+/// sıfır olduğundan bilgisayarın açık kalma süresini yazar (`update_hud_info`); o hep daha uzundur.
+const KAYIT_ONCESI_PAY_MS: f64 = 1000.0;
 /// `elapsed` bir satırda bundan çok ilerlerse sonraki satırın da doğrulaması beklenir.
 const EN_UZUN_ARA_NS: u64 = 600_000_000_000;
 /// 1000 ile 1.000.000'un geometrik ortası.
@@ -120,7 +125,8 @@ impl Cozucu {
             self.birim_oyu += if f == 0.0 || f * kare > BIRIM_SINIRI { 1 } else { -1 };
         }
         let kare_ms = if self.birim_oyu > 0 { kare / 1000.0 } else { kare };
-        if kare_ms > EN_UZUN_KARE_MS || !self.zaman_uygun(gecen_ns) {
+        let en_uzun = EN_UZUN_KARE_MS.min(gecen_ns as f64 / 1e6 + KAYIT_ONCESI_PAY_MS);
+        if !(EN_KISA_KARE_MS..=en_uzun).contains(&kare_ms) || !self.zaman_uygun(gecen_ns) {
             return None;
         }
         Some(Ornek { gecen_ns, kare_ms })
@@ -208,6 +214,23 @@ mod testler {
         // İlk kare: bilgisayarın 5 saatlik açık kalma süresi.
         let (v, _) = coz("fps,frametime,elapsed\n5.5e-05,1.8e+07,1000\n100,10,2000\n");
         assert_eq!(v, [Ornek { gecen_ns: 2000, kare_ms: 10.0 }]);
+    }
+
+    #[test]
+    fn yeni_acilmis_bilgisayarda_acik_kalma_suresi_kare_sayilmaz() {
+        // Bilgisayar 90 saniyedir açık; ikinci satırda kayıt kare sürerken başlamış.
+        let (v, c) = coz("fps,frametime,elapsed\n0.0111,90000,2000000\n20,50,10000000\n2,500,510000000\n");
+        assert_eq!(v.iter().map(|o| o.kare_ms).collect::<Vec<_>>(), [50.0, 500.0]);
+        assert_eq!(c.atlanan(), 1);
+    }
+
+    #[test]
+    fn asiri_kucuk_kare_atlanir() {
+        let (v, _) = coz("fps,frametime,elapsed\n1,1e-320,10\n1,0.0009,20\n1000000,0.001,30\n");
+        assert_eq!(v.iter().map(|o| o.gecen_ns).collect::<Vec<_>>(), [30]);
+        assert!(v[0].fps().is_finite());
+        // Eski sürümün en küçük değeri: 1 mikrosaniye.
+        assert_eq!(coz("fps,frametime,elapsed\n60,16667,10\n60,1,20\n").0.len(), 2);
     }
 
     #[test]
