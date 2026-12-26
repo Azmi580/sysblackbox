@@ -6,7 +6,7 @@ export LC_ALL=C.UTF-8
 
 [[ $# -eq 1 && -f $1 ]] || { echo "Kullanım: denetle.sh PAKET.deb" >&2; exit 2; }
 DEB=$(realpath "$1")
-GECICI=$(mktemp -d)
+GECICI=$(mktemp -d) || exit 1
 trap 'rm -rf "$GECICI"' EXIT
 SORUN=0
 
