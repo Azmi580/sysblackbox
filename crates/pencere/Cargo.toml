@@ -1,0 +1,13 @@
+[package]
+name = "sistem-paneli"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+ortak = { path = "../ortak" }
+serde_json.workspace = true
+rustix = { version = "1", features = ["process", "param"] }
+# GTK 4.6 ve libadwaita 1.1 (Ubuntu 22.04) ile sınırlı; yükseltme.
+gtk = { package = "gtk4", version = "0.9", features = ["v4_6"] }
+adw = { package = "libadwaita", version = "0.7", features = ["v1_1"] }
