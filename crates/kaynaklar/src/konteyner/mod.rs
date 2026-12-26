@@ -94,7 +94,9 @@ impl KonteynerOkuyucu {
                     cpu_yuzde: cpu_yuzdesi(eski.cpu_us, yeni.cpu_us, sure, self.islemci_sayisi),
                     bellek: sayi(&g.yol.join("memory.current")),
                     // Sınırsızken dosyada "max" yazar, sayıya çevrilemez.
-                    bellek_siniri: sayi(&g.yol.join("memory.max")),
+                    // Rootless Podman sınırı alt gruba yazar.
+            bellek_siniri: sayi(&g.yol.join("memory.max"))
+                .or_else(|| sayi(&g.yol.join("container/memory.max"))),
                     okuma_bayt_sn: disk.map(|d| d.0),
                     yazma_bayt_sn: disk.map(|d| d.1),
                     kimlik: g.kimlik,
