@@ -21,7 +21,7 @@ Durum: onaylandı (2026-12-26), 1. ve 2. aşama yazılıyor. Güvenlik kurallar�
  | GTK yüklemez |                    | kapanınca biter    |
  +--------------+                    +--------------------+
    |         ^
-   | D-Bus   | D-Bus (yuvarlanmış watt)
+   | D-Bus   | Unix soketi (yuvarlanmış watt)
    v         |
  üst bar   +-------------------------+
  yazısı    | watt servisi            |
