@@ -1,0 +1,16 @@
+[package]
+name = "watt-servisi"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[lib]
+name = "watt_servisi"
+
+[[bin]]
+name = "sysblackbox-watt"
+path = "src/main.rs"
+
+[dependencies]
+# poll, SO_PEERCRED ve askıyı sayan saat standart kütüphanede yok; rustix bunları unsafe istemeden verir.
+rustix = { version = "1", features = ["event", "net", "time"] }
