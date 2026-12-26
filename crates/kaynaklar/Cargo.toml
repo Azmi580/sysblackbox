@@ -1,0 +1,18 @@
+[package]
+name = "kaynaklar"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[features]
+# Sistem servisleriyle (UDisks2, güç profili) konuşan bölümler; ajan bunları kullanmaz.
+dbus = ["dep:zbus"]
+
+[dependencies]
+ortak = { path = "../ortak" }
+serde.workspace = true
+serde_json.workspace = true
+# Docker soketine beklemeden bağlanmak için; standart kütüphanede yok.
+rustix = { version = "1", features = ["net"] }
+# Ajandaki ksni ile aynı sürüm ve aynı özellikler; tokio yok.
+zbus = { version = "5.19", default-features = false, features = ["async-io", "blocking-api"], optional = true }
