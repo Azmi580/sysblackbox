@@ -148,7 +148,7 @@ install -m 644 "$KOK/README.md" "$KOK/README.tr.md" "$BELGE/"
 install -D -m 644 "$KOK/config/varsayilan.yaml" "$BELGE/examples/varsayilan.yaml"
 BAGIMLILIK=$(bagimliliklar "${IKILILER[@]/#//usr/bin/}")
 paket_kapat "$MIMARI" "$CIKTI" aciklama "Depends: $BAGIMLILIK" \
-    "Recommends: gnome-shell-extension-appindicator" "Suggests: sysblackbox-ros, sysblackbox-watt"
+    "Suggests: gnome-shell-extension-appindicator, sysblackbox-ros, sysblackbox-watt"
 
 # --- sysblackbox-ros. ros1, ortak parçaları yanındaki ros klasöründen alır; ikisi yan yana durmalı.
 paket_ac sysblackbox-ros
