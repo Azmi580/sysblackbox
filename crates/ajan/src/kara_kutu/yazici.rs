@@ -330,6 +330,8 @@ mod testler {
             topicler: (0..8).map(|i| TopicKaydi { ad: ad(i), hz, yas_ms }).collect(),
             kaybolanlar: (0..16).map(|i| KaybolanDugum { ad: ad(i), son_gorulme_ms: bas }).collect(),
             kaybolan_fazla: 9,
+            domain: Some(232),
+            dugum_sayisi: Some(500),
         };
         // Bir yazmada birikebilecek en çok kayıt: 5 saniyede bir kayıt, 10 dakikada bir yazma.
         for tur in 0..30 {

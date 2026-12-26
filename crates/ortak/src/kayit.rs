@@ -178,6 +178,13 @@ pub struct RosKaydi {
     /// Sınır yüzünden listeye girmeyen kaybolmuş node sayısı.
     #[serde(rename = "kayip_f", skip_serializing_if = "sifir")]
     pub kaybolan_fazla: u64,
+    /// Köprünün dinlediği ROS 2 ağı. ROS 1'de yoktur.
+    #[serde(rename = "d", skip_serializing_if = "Option::is_none")]
+    pub domain: Option<u32>,
+    /// Bu sürede ağda görülen en çok node; köprünün kendisi ve gizli node'lar sayılmaz. 0: ağda node yok.
+    /// `None`: ağ henüz taranmadı.
+    #[serde(rename = "n", skip_serializing_if = "Option::is_none")]
+    pub dugum_sayisi: Option<u32>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -439,6 +446,8 @@ fn roslari_birlestir(kayitlar: &[Kayit]) -> Option<RosKaydi> {
         t.kaybolanlar.extend_from_slice(&r.kaybolanlar);
         t.kaybolan_fazla = t.kaybolan_fazla.saturating_add(r.kaybolan_fazla);
         t.sinirla();
+        t.domain = r.domain.or(t.domain);
+        t.dugum_sayisi = t.dugum_sayisi.max(r.dugum_sayisi);
         for topic in &r.topicler {
             match gorulen.iter().position(|(ad, _)| *ad == topic.ad) {
                 Some(i) => gorulen[i].1.push((sure, topic)),
@@ -740,7 +749,9 @@ mod testler {
         Some(RosKaydi {
             topicler: vec![TopicKaydi { ad: "/tarama".into(), hz: Some(Hiz { ort: hz, en_az }), yas_ms: None }],
             kaybolanlar: kayip.iter().map(kaybolan).collect(),
-            kaybolan_fazla: 0,
+            domain: Some(7),
+            dugum_sayisi: Some(kayip.len() as u32),
+            ..Default::default()
         })
     }
 
@@ -748,7 +759,7 @@ mod testler {
     fn ros_kaydi_yazilir_birlesir_eski_satir_okunur() {
         let a = Kayit { ros: ros(20.0, 19.0, &["/lidar"]), ..kayit(10, 10, 1.0) };
         let s = satir(&a);
-        assert!(s.contains(r#""ros":{"t":[{"ad":"/tarama","hz":[20.0,19.0]}],"kayip":[{"ad":"/lidar","z":5}]}"#), "{s}");
+        assert!(s.contains(r#""ros":{"t":[{"ad":"/tarama","hz":[20.0,19.0]}],"kayip":[{"ad":"/lidar","z":5}],"d":7,"n":1}"#), "{s}");
         assert_eq!(serde_json::from_str::<Kayit>(&s).unwrap(), a);
         // Önceki sürümün satırı okunur; ROS kaydı kapalıyken satır eskisiyle aynıdır.
         let eski: Kayit = serde_json::from_str(r#"{"z":2000,"s":1000,"cpu":[1,2],"ram_t":5}"#).unwrap();
@@ -760,6 +771,12 @@ mod testler {
         let t = birlestir(&[a, kayit(20, 10, 1.0), b]).unwrap().ros.unwrap();
         assert_eq!(t.topicler[0].hz, Some(Hiz { ort: 8.75, en_az: 4.5 }));
         assert_eq!(t.kaybolanlar.iter().map(|k| k.ad.as_str()).collect::<Vec<_>>(), ["/lidar", "/kamera"]);
+        assert_eq!((t.domain, t.dugum_sayisi), (Some(7), Some(1)));
+        // Domain eklenmeden önce yazılmış ROS kaydı da okunur; "node yok" ile "bilinmiyor" karışmaz.
+        let onceki: RosKaydi = serde_json::from_str(r#"{"t":[{"ad":"/a","hz":[1,1]}]}"#).unwrap();
+        assert_eq!((onceki.domain, onceki.dugum_sayisi), (None, None));
+        let bos_ag = RosKaydi { domain: Some(0), dugum_sayisi: Some(0), ..Default::default() };
+        assert_eq!(serde_json::to_string(&bos_ag).unwrap(), r#"{"d":0,"n":0}"#);
         assert_eq!(birlestir(&[eski]).unwrap().ros, None);
     }
 

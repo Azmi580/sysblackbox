@@ -4,7 +4,7 @@
 //! `cargo test -p sistem-paneli-ajan --test ros_kaydi -- --ignored --nocapture`
 
 use ortak::ayar::Ayar;
-use ortak::kayit::{oku, Katman, Kayit};
+use ortak::kayit::{birlestir, oku, Katman, Kayit};
 use ortak::teshis::ros::{ros_olaylari, EslikTuru};
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -98,7 +98,7 @@ fn hiz_dususu_ve_kayip_node_kara_kutuya_girer() {
     let g = Gecici(std::env::temp_dir().join(format!("sistem-paneli-ros-{}", std::process::id())));
     std::fs::create_dir_all(g.0.join("sistem-paneli")).unwrap();
     let ayar = format!(
-        "kara_kutu: {{ros_kaydi: true, ros_topicleri: [{TOPIC}], yazma_araligi_sn: 10, program_araligi_sn: 10}}\n"
+        "kara_kutu: {{ros_kaydi: true, ros_topicleri: [{TOPIC}], ros_domain_id: 90, yazma_araligi_sn: 10, program_araligi_sn: 10}}\n"
     );
     std::fs::write(g.0.join("sistem-paneli/ayar.yaml"), ayar).unwrap();
     let adres = format!("unix:path={}", g.0.join("yol").display());
@@ -121,7 +121,8 @@ fn hiz_dususu_ve_kayip_node_kara_kutuya_girer() {
         Command::new(env!("CARGO_BIN_EXE_sistem-paneli-ajan"))
             .env("DBUS_SESSION_BUS_ADDRESS", &adres)
             .envs(["XDG_RUNTIME_DIR", "XDG_STATE_HOME", "XDG_CONFIG_HOME", "XDG_CACHE_HOME", "ROS_LOG_DIR"].map(|a| (a, &g.0)))
-            .envs(ROS_ORTAMI)
+            // Domain yalnız ayardan gelir; ortamdaki yanlış değer ezilmeli.
+            .envs([("ROS_DOMAIN_ID", "91"), ROS_ORTAMI[1]])
             .spawn()
             .unwrap(),
     );
@@ -163,6 +164,9 @@ fn hiz_dususu_ve_kayip_node_kara_kutuya_girer() {
     let kaybolan: Vec<&str> =
         kayitlar.iter().filter_map(|k: &Kayit| k.ros.as_ref()).flat_map(|r| &r.kaybolanlar).map(|k| k.ad.as_str()).collect();
     assert_eq!(kaybolan, ["/kayit_deneme/kamera"]);
+
+    let ros = birlestir(&kayitlar).unwrap().ros.unwrap();
+    assert_eq!((ros.domain, ros.dugum_sayisi), (Some(90), Some(2)));
 
     let olaylar = ros_olaylari(&kayitlar, &Ayar::metinden("").teshis);
     println!("{olaylar:#?}");

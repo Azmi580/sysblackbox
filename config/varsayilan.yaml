@@ -48,6 +48,9 @@ kara_kutu:
   # Dinlenecek topic'lerin tam adı, en çok 8; fazlası ve geçersiz ad atlanır. Boşsa yalnız kaybolan node'lar yazılır.
   # Büyük mesajlı topic (kamera, nokta bulutu) dinlemek işlemciyi yorar.
   ros_topicleri: []           # Örnek: ["/scan", "/robot/odom"]
+  # Dinlenecek ROS 2 ağının numarası (0-232). Boşsa ortamdaki ROS_DOMAIN_ID, o da yoksa 0.
+  # Numarayı .bashrc'de veriyorsan buraya da yaz: oturumla başlayan program .bashrc'yi görmez.
+  ros_domain_id:
 
 teshis:
   # "Neden yavaşladı?" eşikleri. Bir neden, son pencere_sn içinde toplam en_az_sn sürmedikçe söylenmez.

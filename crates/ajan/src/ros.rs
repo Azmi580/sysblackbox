@@ -4,7 +4,7 @@
 
 use ortak::ayar::KaraKutuAyari;
 use ortak::kayit::{Deger, Hiz, KaybolanDugum, RosKaydi, TopicKaydi};
-use robotik::sozlesme::Kaybolan;
+use robotik::sozlesme::{Dugum, DugumDurumu, Kaybolan};
 use robotik::{Durum, Goruntu, Izlenen, Kopru, Nokta};
 
 /// Topic başına tutulan nokta. Saniyede bir nokta gelir, ajan en geç 10 saniyede bir okur.
@@ -22,7 +22,11 @@ pub struct RosKaydedici {
 impl RosKaydedici {
     /// Ayardan kapalıysa `None`; o zaman ne süreç ne iş parçacığı açılır.
     pub fn ac(ayar: &KaraKutuAyari) -> Option<Self> {
-        let kopru_ayari = robotik::Ayar { gecmis_boyu: GECMIS_BOYU, ..Default::default() };
+        let kopru_ayari = robotik::Ayar {
+            gecmis_boyu: GECMIS_BOYU,
+            domain: ayar.ros_domain_id,
+            ..Default::default()
+        };
         (ayar.acik && ayar.ros_kaydi).then(|| Self::yeni(&ayar.ros_topicleri, kopru_ayari))
     }
 
@@ -53,10 +57,16 @@ impl RosKaydedici {
         // Saat geri alındıysa geçmiş boşaltılmıştır, kalan noktaların hepsi yenidir.
         let once = if en_yeni < Some(self.son_nokta_ms) { 0 } else { self.son_nokta_ms };
         self.son_nokta_ms = en_yeni.unwrap_or(0);
+        // Köprü durunca `yuk` boşalır; eski listeler o anı anlatmaz.
+        let calisan = g.yuk.as_ref();
+        let gorunur = |d: &&Dugum| !d.kendi && !d.gizli && d.durum != DugumDurumu::Kayboldu;
         let kayit = RosKaydi {
             topicler: g.izlenenler.iter().filter_map(|i| topic_ozeti(i, once)).collect(),
             kaybolanlar: self.yeni_kaybolanlar(&g.kaybolanlar),
             kaybolan_fazla: 0,
+            domain: calisan.and_then(|_| g.ros.as_ref()?.domain),
+            // İlk tarama bitmeden boş liste "node yok" demek değildir.
+            dugum_sayisi: calisan.and_then(|y| y.kesif_ms).map(|_| g.dugumler.iter().filter(gorunur).count() as u32),
         };
         (kayit != RosKaydi::default()).then_some(kayit)
     }
@@ -212,6 +222,30 @@ read bitti
         let bas = Instant::now();
         drop(r);
         assert!(bas.elapsed() < Duration::from_secs(5));
+    }
+
+    #[test]
+    fn dinlenen_ag_ve_node_sayisi() {
+        let g = GeciciKlasor::yeni();
+        let yol = g.yol().join("kopru.sh");
+        // Domain yalnız ortam değişkeniyle gelir; sahte köprü gördüğünü geri söyler.
+        let betik = r#"#!/bin/sh
+echo '{"tur":"surum","sozlesme":1}'
+echo '{"tur":"hazir","ros":"humble","domain":'$ROS_DOMAIN_ID'}'
+echo '{"tur":"dugumler","tur_no":1,"parca":1,"parca_sayisi":1,"dugumler":[{"ad":"k","uzay":"/","kendi":true,"durum":"var"},{"ad":"_d","uzay":"/","gizli":true,"durum":"var"},{"ad":"e","uzay":"/","durum":"kayboldu"}]}'
+echo '{"tur":"durum","kesif_ms":3}'
+read bitti
+"#;
+        std::fs::write(&yol, betik).unwrap();
+        std::fs::set_permissions(&yol, std::fs::Permissions::from_mode(0o700)).unwrap();
+        let ortam = vec![("ROS_DOMAIN_ID".to_owned(), "5".to_owned())];
+        for (domain, beklenen) in [(Some(42), 42), (None, 5)] {
+            let a = robotik::Ayar { kopru_yolu: Some(yol.clone()), ortam: ortam.clone(), domain, ..Default::default() };
+            let mut r = RosKaydedici::yeni(&[], a);
+            let k = topla(&mut r, |_, k| k.iter().any(|k| k.dugum_sayisi.is_some()));
+            let k = k.last().unwrap();
+            assert_eq!((k.domain, k.dugum_sayisi), (Some(beklenen), Some(0)));
+        }
     }
 
     #[test]

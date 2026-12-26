@@ -8,6 +8,7 @@ const EN_BUYUK_DOSYA: u64 = 64 * 1024;
 /// ROS köprüsü aynı anda en çok bu kadar topic dinler.
 pub const EN_COK_ROS_TOPIC: usize = 8;
 const EN_UZUN_ROS_TOPIC: usize = 256;
+const EN_BUYUK_ROS_DOMAIN: u32 = 232;
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Ayar {
@@ -48,6 +49,8 @@ pub struct KaraKutuAyari {
     pub ros_kaydi: bool,
     /// Geçerli, yinelenmeyen adlar; en çok `EN_COK_ROS_TOPIC`.
     pub ros_topicleri: Vec<String>,
+    /// `None`: ortamdaki `ROS_DOMAIN_ID`, o da yoksa 0.
+    pub ros_domain_id: Option<u32>,
 }
 
 /// Alanların açıklaması `config/varsayilan.yaml` dosyasında.
@@ -134,6 +137,10 @@ impl Ayar {
         let kutu_acik = |d: &Value| d.get("kara_kutu")?.get("acik")?.as_bool();
         let ros_kaydi = |d: &Value| d.get("kara_kutu")?.get("ros_kaydi")?.as_bool();
         let ros_topicleri = |d: &Value| Some(topic_listesi(d.get("kara_kutu")?.get("ros_topicleri")?.as_sequence()?));
+        let ros_domain_id = |d: &Value| {
+            let no = d.get("kara_kutu")?.get("ros_domain_id")?.as_u64()?;
+            u32::try_from(no).ok().filter(|n| *n <= EN_BUYUK_ROS_DOMAIN)
+        };
         let bildirim_acik = |d: &Value| d.get("bildirim")?.get("acik")?.as_bool();
         let kutu = |ad: &str, az: u64, cok: u64| sayi("kara_kutu", ad, az, cok);
         let teshis = |ad: &str, az: u64, cok: u64| sayi("teshis", ad, az, cok);
@@ -169,6 +176,7 @@ impl Ayar {
                 ros_topicleri: ros_topicleri(&k)
                     .or_else(|| ros_topicleri(&v))
                     .expect("varsayılan ros_topicleri geçerli olmalı"),
+                ros_domain_id: ros_domain_id(&k).or_else(|| ros_domain_id(&v)),
             },
             teshis: TeshisAyari {
                 pencere_sn: teshis("pencere_sn", 20, 600),
@@ -294,6 +302,11 @@ mod testler {
             assert!(oku(bozuk).ros_topicleri.is_empty(), "{bozuk}");
         }
         assert!(!Ayar::metinden("kara_kutu: {ros_kaydi: evet}").kara_kutu.ros_kaydi);
+        let domain = |m: &str| Ayar::metinden(&format!("kara_kutu: {{ros_domain_id: {m}}}")).kara_kutu.ros_domain_id;
+        assert_eq!((v.ros_domain_id, domain("0"), domain("232")), (None, Some(0), Some(232)));
+        for bozuk in ["", "233", "-1", "4294967296", "1.5", "abc", "[1]"] {
+            assert_eq!(domain(bozuk), None, "{bozuk}");
+        }
         let t = Ayar::metinden("teshis: {ros_dusus_yuzde: 99, ros_pay_sn: 0}").teshis;
         assert_eq!((t.ros_dusus_yuzde, t.ros_pay_sn), (20, 0));
     }

@@ -389,7 +389,7 @@ mod testler {
         let veri = |hz, kayip: &[&str]| {
             let kaybolanlar = kayip.iter().map(|a| KaybolanDugum { ad: a.to_string(), son_gorulme_ms: 1 }).collect();
             let topic = TopicKaydi { ad: "/t".into(), hz: Some(Hiz { ort: hz, en_az: hz }), yas_ms: None };
-            Some(RosKaydi { topicler: vec![topic], kaybolanlar, kaybolan_fazla: 0 })
+            Some(RosKaydi { topicler: vec![topic], kaybolanlar, ..Default::default() })
         };
         d.ros = veri(20.0, &[]);
         d.ilerle(11, 10.0);
