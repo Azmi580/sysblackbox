@@ -1,0 +1,67 @@
+# Sistem Paneli varsayılan ayarları.
+# Bu dosyayı değiştirme; kendi ayarını ~/.config/sistem-paneli/ayar.yaml dosyasına yaz.
+# Geçersiz veya aralık dışı değer yerine buradaki varsayılan kullanılır.
+
+ajan:
+  acilis_gecikmesi_sn: 10     # Oturum açıldıktan sonra üst barda görünmeden önce beklenen süre (0-300)
+  yenileme_ms: 1000           # CPU, sıcaklık ve RAM okuma aralığı (250-10000)
+  gpu_yenileme_ms: 2000       # NVIDIA okuma aralığı; kısalırsa dizüstünde pil tüketimi artabilir (500-30000)
+
+ust_bar:
+  # Yazılar simgenin yanında durur. Simgenin dolan kısmı kullanımı, rengi sıcaklığı anlatır.
+  # Kullanılabilir alanlar: {cpu} {cpu_sicaklik} {gpu} {gpu_sicaklik} {ram}
+  cpu_bicimi: "%{cpu} 🌡️{cpu_sicaklik}°C"
+  gpu_bicimi: "%{gpu} 🌡️{gpu_sicaklik}°C"
+  gpu_goster: true            # false: üst barda yalnız işlemci görünür, ajan daha az bellek kullanır
+  cpu_rengi: "#35C5F0"        # Sıcaklık normalken simge rengi (#RRGGBB); eşikleri aşınca turuncu ve kırmızı olur
+  gpu_rengi: "#B794F6"
+
+esikler:
+  cpu_sicaklik_uyari_c: 80    # Bu sıcaklıktan sonra uyarı rengi (30-110)
+  cpu_sicaklik_kritik_c: 95   # Bu sıcaklıktan sonra kritik rengi (30-110)
+  gpu_sicaklik_uyari_c: 75    # (30-110)
+  gpu_sicaklik_kritik_c: 87   # (30-110)
+
+grafik:
+  gecmis_sn: 120              # Grafikte tutulan süre (30-3600)
+
+kara_kutu:
+  # Bilgisayarın geçmişi ~/.local/state/sistem-paneli altında durur, bilgisayardan çıkmaz.
+  # Program adı yazılır; komut satırı, pencere başlığı ve dosya yolu yazılmaz.
+  # gpu_goster kapalıysa ekran kartı yalnız panel açıkken kaydedilir.
+  acik: true                  # false: hiçbir şey yazılmaz ve program taranmaz; eski kayıt silinmez
+  ayrinti_saat: 24            # Ayrıntılı kaydın tutulduğu süre, saat (1-168)
+  ozet_gun: 30                # Özet kaydın tutulduğu süre, gün (1-365)
+  ayrinti_araligi_sn: 10      # Ayrıntılı kaydın sıklığı (5-60)
+  ozet_araligi_dk: 5          # Özet kaydın sıklığı (1-60)
+  yazma_araligi_sn: 60        # Kayıtlar bellekte birikir, diske bu aralıkla yazılır; ani kapanmada bu kadarı kaybolur (10-600)
+  program_araligi_sn: 30      # En çok kaynak kullanan programlara bakma sıklığı (10-600)
+  cpu_sicrama_yuzde: 25       # İşlemci iki kayıt arasında bu kadar puan artarsa programlara hemen bakılır (5-100)
+  ram_sicrama_yuzde: 5        # Aynısı bellek için, toplam belleğin yüzdesi (1-100)
+  gpu_guc_araligi_sn: 10      # Ekran kartının gücüne ve kısıtlamasına bakma sıklığı; bu sorgular pahalıdır (2-60)
+  gpu_kisitlama_yuzde: 30     # Kısıtlamaya yalnız kart en az bu kadar doluyken bakılır (0-100)
+  en_cok_mb: 64               # Bütün kaydın üst boyutu; aşılırsa en eskisi silinir (4-1024)
+
+teshis:
+  # "Neden yavaşladı?" eşikleri. Bir neden, son pencere_sn içinde toplam en_az_sn sürmedikçe söylenmez.
+  pencere_sn: 60              # Bakılan son süre (20-600)
+  en_az_sn: 20                # Nedenin en az sürmesi gereken toplam süre (5-600)
+  isi_kisma_yuzde: 5          # İşlemcinin ısınıp yavaşlatıldığı sürenin payı (1-100)
+  bellek_bekleme_yuzde: 10    # Programların bellek beklediği sürenin payı (1-100)
+  bellek_az_yuzde: 10         # Bekleme ölçülemiyorsa: boş bellek bunun altında ve takas yoğunsa bellek yetersiz sayılır (1-50)
+  takas_mb_sn: 5              # Yoğun takas sayılan okuma + yazma hızı, MB/sn (1-10000)
+  disk_bekleme_yuzde: 20      # Programların disk beklediği sürenin payı (1-100)
+  disk_mesgul_yuzde: 90       # Bekleme ölçülemiyorsa bakılan disk meşguliyeti (1-100)
+  cpu_doygun_yuzde: 90        # Bu kullanımdan sonra işlemci dolu sayılır (1-100)
+  cpu_bekleme_yuzde: 5        # İşlemci doluyken programların sıra beklediği sürenin en az payı (1-100)
+  program_payi_yuzde: 25      # Program, kullanılan işlemcinin en az bu kadarını harcıyorsa adı söylenir (1-100)
+  gpu_doygun_yuzde: 95        # Bu kullanımdan sonra ekran kartı dolu sayılır (1-100)
+  gpu_guc_kullanim_yuzde: 80  # Güç sınırı ancak ekran kartı en az bu kadar doluyken neden sayılır (1-100)
+
+bildirim:
+  # Uzun süren sorunda masaüstü bildirimi. Nedenleri yukarıdaki teshis eşikleri belirler.
+  # Kara kutu kapalıysa çalışmaz: sorunlar onun kayıtlarından anlaşılır.
+  acik: false                 # true: bildirim gösterilir
+  pencere_sn: 180             # Bakılan son süre (30-1800)
+  en_az_sn: 120               # Sorun, bu sürenin içinde toplam en az bu kadar sürmedikçe haber verilmez (30-1800)
+  sessizlik_dk: 60            # Aynı sorun yinelense de bu süre dolmadan yeniden haber verilmez (1-1440)
