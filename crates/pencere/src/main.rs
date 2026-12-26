@@ -1,0 +1,175 @@
+#![forbid(unsafe_code)]
+
+mod baslangic;
+mod bicim;
+mod gecmis;
+mod gorunum;
+mod grafik;
+mod islem;
+mod kenar;
+mod pencere;
+mod renk;
+mod sayfalar;
+mod teshis_durum;
+mod veri;
+
+use adw::prelude::*;
+use gtk::glib;
+use ortak::metin::metin;
+
+use crate::veri::DemoKipi;
+
+const UYGULAMA_KIMLIGI: &str = "io.github.sistempaneli.Pencere";
+const DEMO_UYGULAMA_KIMLIGI: &str = "io.github.sistempaneli.Pencere.Demo";
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Secenekler {
+    pub demo: DemoKipi,
+    pub baslangic_sayfasi: Option<String>,
+}
+
+/// Komut satırı bağımsız değişkenlerinden `--demo`, `--demo-sorun` ve `--sayfa` seçeneklerini ayrıştırır.
+pub fn secenekleri_ayristir<I, S>(argumanlar: I) -> Secenekler
+where
+    I: IntoIterator<Item = S>,
+    S: AsRef<str>,
+{
+    let mut sonuc = Secenekler::default();
+    let mut it = argumanlar.into_iter().skip(1);
+
+    while let Some(arg) = it.next() {
+        let s = arg.as_ref();
+        if s == "--demo-sorun" {
+            sonuc.demo = DemoKipi::Sorun;
+        } else if s == "--demo" {
+            if !matches!(sonuc.demo, DemoKipi::Sorun) {
+                sonuc.demo = DemoKipi::Normal;
+            }
+        } else if s == "--sayfa" {
+            if let Some(deger) = it.next() {
+                let temiz = deger.as_ref().trim();
+                if !temiz.is_empty() && !temiz.starts_with('-') {
+                    sonuc.baslangic_sayfasi = Some(temiz.to_owned());
+                }
+            }
+        } else if let Some(deger) = s.strip_prefix("--sayfa=") {
+            let temiz = deger.trim();
+            if !temiz.is_empty() {
+                sonuc.baslangic_sayfasi = Some(temiz.to_owned());
+            }
+        }
+    }
+
+    sonuc
+}
+
+fn main() -> glib::ExitCode {
+    let secenekler = secenekleri_ayristir(std::env::args());
+    let dil_secimi = gorunum::dil_yukle();
+    let dil = dil_secimi.coz();
+    let m = metin(dil);
+
+    let uygulama_kimligi = if secenekler.demo.etkin() {
+        DEMO_UYGULAMA_KIMLIGI
+    } else {
+        UYGULAMA_KIMLIGI
+    };
+
+    let uygulama = adw::Application::builder()
+        .application_id(uygulama_kimligi)
+        .build();
+
+    // GApplication'ın özel komut satırı seçeneklerini reddetmesini önler.
+    uygulama.add_main_option(
+        "demo",
+        glib::Char::try_from('\0').unwrap(),
+        glib::OptionFlags::NONE,
+        glib::OptionArg::None,
+        m.cli_demo_aciklama,
+        None,
+    );
+    uygulama.add_main_option(
+        "demo-sorun",
+        glib::Char::try_from('\0').unwrap(),
+        glib::OptionFlags::NONE,
+        glib::OptionArg::None,
+        m.cli_demo_sorun_aciklama,
+        None,
+    );
+    uygulama.add_main_option(
+        "sayfa",
+        glib::Char::try_from('\0').unwrap(),
+        glib::OptionFlags::NONE,
+        glib::OptionArg::String,
+        m.cli_sayfa_aciklama,
+        Some(m.cli_sayfa_deger),
+    );
+
+    uygulama.connect_activate(move |app| {
+        if let Some(mevcut) = app.active_window() {
+            mevcut.present();
+            return;
+        }
+        pencere::css_yukle();
+        pencere::kur(
+            app,
+            secenekler.demo,
+            dil_secimi,
+            dil,
+            secenekler.baslangic_sayfasi.as_deref(),
+        );
+    });
+
+    uygulama.run()
+}
+
+#[cfg(test)]
+mod testler {
+    use super::*;
+
+    #[test]
+    fn sayfa_ve_demo_secenekleri_ayristirilir() {
+        let s1 = secenekleri_ayristir(["sistem-paneli", "--sayfa", "disk"]);
+        assert_eq!(
+            s1,
+            Secenekler {
+                demo: DemoKipi::Yok,
+                baslangic_sayfasi: Some("disk".to_owned()),
+            }
+        );
+
+        let s2 = secenekleri_ayristir(["sistem-paneli", "--demo", "--sayfa=islemler"]);
+        assert_eq!(
+            s2,
+            Secenekler {
+                demo: DemoKipi::Normal,
+                baslangic_sayfasi: Some("islemler".to_owned()),
+            }
+        );
+
+        let s3 = secenekleri_ayristir(["sistem-paneli", "--sayfa="]);
+        assert_eq!(s3.baslangic_sayfasi, None);
+
+        let s4 = secenekleri_ayristir(["sistem-paneli", "--sayfa", "--demo"]);
+        assert_eq!(s4.baslangic_sayfasi, None);
+
+        let s5 = secenekleri_ayristir(["sistem-paneli", "--demo-sorun"]);
+        assert_eq!(
+            s5,
+            Secenekler {
+                demo: DemoKipi::Sorun,
+                baslangic_sayfasi: None,
+            }
+        );
+        assert!(s5.demo.etkin());
+
+        let s6 = secenekleri_ayristir(["sistem-paneli", "--demo-sorun", "--demo", "--sayfa=ozet"]);
+        assert_eq!(
+            s6,
+            Secenekler {
+                demo: DemoKipi::Sorun,
+                baslangic_sayfasi: Some("ozet".to_owned()),
+            }
+        );
+    }
+}
