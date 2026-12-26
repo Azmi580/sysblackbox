@@ -215,6 +215,8 @@ işlemci ısınıp hız kısmıştı."
   bu durum ekranda belirtilir. Simülasyon saati ayrıca ele alınır.
 - **Düğmeler:** log'u aç, parametreleri gör, komutu kopyala. Gömülü terminal yok.
 - **Yalnız izleme:** yayın yapma, servis çağırma, parametre değiştirme, node kapatma yok.
+- **Kara kutu kaydı:** varsayılan kapalı; açılırsa seçilen topic'lerin hızı ve yaşı ile kaybolan node adları tutulur.
+  Hız düşüşünün yanında o anki sistem durumu "eşlik eden durum" diye gösterilir; aynı anda olmak neden sayılmaz.
 - Callback süresi (`ros2_tracing`) sonraki sürümlerde.
 
 ### 27. Genişleme kuralları
