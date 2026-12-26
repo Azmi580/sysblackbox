@@ -32,6 +32,7 @@ import damga
 SURUM = "0.1.0"
 CIKIS_BEKLEME_SN = 3
 EN_COK_BEKLEYEN_KOMUT = 100
+CIKIS_SINYALLERI = (signal.SIGINT, signal.SIGTERM)
 EN_COK_TIP = 10
 
 
@@ -41,15 +42,28 @@ def simdi_ms():
 
 def kapanisi_sinirla():
     """Dolu bir boruda ya da kapanan roscore'da takılırsa süreç geride kalmasın."""
-    def bekle():
-        time.sleep(CIKIS_BEKLEME_SN)
-        os._exit(0)
-    threading.Thread(target=bekle, daemon=True).start()
+    time.sleep(CIKIS_BEKLEME_SN)
+    os._exit(0)
+
+
+def cikis_iste(olaylar):
+    olaylar.put(("cik", None))
+    kapanisi_sinirla()
+
+
+def sinyal_bekle(olaylar):
+    """SIGINT ve SIGTERM'i ayrı iş parçacığında bekler; ana iş parçacığı takılı olsa da çalışır."""
+    signal.sigwait(CIKIS_SINYALLERI)
+    cikis_iste(olaylar)
 
 
 def stdin_oku(olaylar):
-    """stdin'i ayrı iş parçacığında okur; kapanınca çıkışı başlatır."""
+    """stdin'i ayrı iş parçacığında okur; kapanınca çıkışı başlatır.
+
+    Kapanışı kaçırmamak için hiç beklemez: kuyruk doluysa gelen komutlar atılır, bir kez bildirilir.
+    """
     ayirici = cekirdek.SatirAyirici()
+    tasti = False
     while True:
         try:
             veri = os.read(0, 65536)
@@ -58,11 +72,20 @@ def stdin_oku(olaylar):
         if not veri:
             break
         for satir in ayirici.ekle(veri):
-            while olaylar.qsize() >= EN_COK_BEKLEYEN_KOMUT:
-                time.sleep(0.05)
-            olaylar.put(("satir", satir))
-    kapanisi_sinirla()
-    olaylar.put(("cik", None))
+            if olaylar.qsize() < EN_COK_BEKLEYEN_KOMUT:
+                olaylar.put(("satir", satir))
+                tasti = False
+            elif not tasti:
+                olaylar.put(("tasti", None))
+                tasti = True
+    cikis_iste(olaylar)
+
+
+def dinlemeye_basla(olaylar):
+    # Sonradan açılan iş parçacıkları (rospy'ninkiler dahil) bu engeli devralır; sinyali yalnız bekleyen alır.
+    signal.pthread_sigmask(signal.SIG_BLOCK, CIKIS_SINYALLERI)
+    for islev in (sinyal_bekle, stdin_oku):
+        threading.Thread(target=islev, args=(olaylar,), daemon=True).start()
 
 
 class Izlenen:
@@ -149,11 +172,16 @@ class Kopru:
                 continue
             if tur == "cik":
                 return 0
-            if tur == "satir":
-                self.komut_isle(veri)
-            else:
-                self.kesif_isle(veri)
-                self.kesif.alindi()
+            self.olay_isle(tur, veri)
+
+    def olay_isle(self, tur, veri):
+        if tur == "satir":
+            self.komut_isle(veri)
+        elif tur == "tasti":
+            self.yazici.yaz("cevap", komut=None, topic=None, sonuc="hata", neden="kuyruk_dolu")
+        else:
+            self.kesif_isle(veri)
+            self.kesif.alindi()
 
     # --- Komutlar ---
 
@@ -182,9 +210,8 @@ class Kopru:
     def kesif_isle(self, a):
         self.anlik, self.anlik_zamani = a, time.monotonic()
         self.tur_no += 1
-        for ad in self.takip.guncelle(a.yasayan, simdi_ms()):
-            self.yazici.yaz("kayboldu", dugum=cekirdek.temiz_ad(ad),
-                            zaman_ms=self.takip.kayitlar[ad]["kaybolma_ms"])
+        for ad, kaybolma_ms in self.takip.guncelle(a.yasayan, simdi_ms()):
+            self.yazici.yaz("kayboldu", dugum=cekirdek.temiz_ad(ad), zaman_ms=kaybolma_ms)
         self.kayitlar.update(a.kayitlar)
         self.kayitlar = {ad: k for ad, k in self.kayitlar.items() if ad in self.takip.kayitlar}
 
@@ -339,10 +366,8 @@ class Kopru:
 
 
 def calistir(yazici, ayar):
-    olaylar = queue.SimpleQueue()  # İşaret (signal) işleyicisinden de güvenle yazılabilir.
-    for s in (signal.SIGINT, signal.SIGTERM):
-        signal.signal(s, lambda *_: olaylar.put(("cik", None)))
-    threading.Thread(target=stdin_oku, args=(olaylar,), daemon=True).start()
+    olaylar = queue.SimpleQueue()
+    dinlemeye_basla(olaylar)
 
     yazici.yaz("surum", sozlesme=cekirdek.SOZLESME, kopru=SURUM)
     try:
@@ -361,7 +386,7 @@ def calistir(yazici, ayar):
     try:
         return Kopru(ros, ayar, yazici, olaylar).calis()
     finally:
-        kapanisi_sinirla()
+        threading.Thread(target=kapanisi_sinirla, daemon=True).start()
         ros.kapat()
 
 
