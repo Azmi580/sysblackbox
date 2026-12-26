@@ -6,13 +6,18 @@ import rclpy
 from ament_index_python import get_resource
 from rclpy.impl.implementation_singleton import rclpy_implementation
 from rclpy.node import Node
+from rclpy.parameter import Parameter
 from rclpy.qos import (QoSCompatibility, QoSDurabilityPolicy, QoSHistoryPolicy, QoSProfile,
                        QoSReliabilityPolicy, qos_check_compatible)
-from rclpy.qos_event import SubscriptionEventCallbacks
 from rclpy.signals import SignalHandlerOptions
 from rosidl_runtime_py.utilities import get_message
 
 from cekirdek import tip_paketi
+
+try:
+    from rclpy.event_handler import SubscriptionEventCallbacks
+except ImportError:  # Humble'da modülün adı farklı.
+    from rclpy.qos_event import SubscriptionEventCallbacks
 
 # Bu süreden uzun deadline "yok" demektir (DDS sonsuzu çok büyük bir sayıyla anlatır).
 _SONSUZ_NS = 10**9 * 86400 * 365
@@ -35,8 +40,10 @@ class RosBaglanti:
         rclpy.init(args=["--ros-args", "--disable-rosout-logs", "--disable-external-lib-logs"],
                    signal_handler_options=SignalHandlerOptions.NO)
         # Alt çizgiyle başlayan node ROS araçlarında gizli sayılır.
+        # Jazzy ve sonrası her node'a tür açıklama servisi ekler; o da kapatılır. Humble bu ayarı yok sayar.
         self.dugum = _SessizDugum(f"_sysblackbox_kopru_{os.getpid()}", use_global_arguments=False,
-                                  enable_rosout=False, start_parameter_services=False)
+                                  enable_rosout=False, start_parameter_services=False,
+                                  parameter_overrides=[Parameter("start_type_description_service", value=False)])
         self._uyum = {}
 
     def bilgi(self):
