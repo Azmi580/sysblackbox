@@ -1,0 +1,8 @@
+Description: ROS page data source for sysblackbox
+ Adds the bridge that lets sysblackbox show ROS nodes and topics: topic rates,
+ message age and the resource usage of each node. Supports ROS 2 (Humble, Jazzy,
+ Lyrical) and ROS 1 Noetic. ROS itself is not installed by this package.
+ .
+ The bridge only observes: it does not publish, call services or change
+ parameters. It runs as the normal user and only while it is needed. Unlike the
+ rest of sysblackbox it joins the ROS network, which is unencrypted by default.

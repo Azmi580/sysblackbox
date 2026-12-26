@@ -1,15 +1,16 @@
 #!/usr/bin/env bash
-# sysblackbox_<sürüm>_amd64.deb üretir. Root gerekmez, hiçbir şey kurmaz, ağa yalnız cargo çıkar
+# Ana paketi (sysblackbox) ve iki isteğe bağlı paketi (sysblackbox-ros, sysblackbox-watt) üretir. Root gerekmez, hiçbir şey kurmaz, ağa yalnız cargo çıkar
 # (eksik bağımlılıkları indirmek için; --ikililer ile cargo hiç çalışmaz).
 #
 #   paketleme/deb-olustur.sh                      release derler ve paketler
 #   paketleme/deb-olustur.sh --ikililer KLASÖR    hazır ikilileri paketler (yalnız deneme için)
 #   paketleme/deb-olustur.sh --cikti KLASÖR       paketin yazılacağı yer (varsayılan: target/paket)
+#
+# İsteğe bağlı paketler çıktı klasörünün altındaki ek/ içine yazılır.
 set -euo pipefail
 umask 022
 export LC_ALL=C.UTF-8
 
-PAKET=sysblackbox
 IKILILER=(sysblackbox sysblackbox-agent)
 declare -A KAYNAK_ADI=()
 # GEÇİCİ: ikililerin kaynaktaki adları değişince yalnız alttaki satır silinir.
@@ -34,7 +35,7 @@ while (($#)); do
             [[ -n ${2:-} ]] || hata "$1 bir klasör ister"
             if [[ $1 == --ikililer ]]; then HAZIR=$2; else CIKTI=$2; fi
             shift 2 ;;
-        -h | --help) sed -n '2,8s/^# \{0,1\}//p' "${BASH_SOURCE[0]}"; exit 0 ;;
+        -h | --help) sed -n '2,10s/^# \{0,1\}//p' "${BASH_SOURCE[0]}"; exit 0 ;;
         *) hata "bilinmeyen seçenek: $1" ;;
     esac
 done
@@ -74,79 +75,108 @@ fi
 
 GECICI=$(mktemp -d)
 trap 'rm -rf "$GECICI"' EXIT
-AGAC=$GECICI/agac
-BELGE=$AGAC/usr/share/doc/$PAKET
-mkdir -p "$AGAC/DEBIAN" "$GECICI/debian"
-chmod 755 "$AGAC"
 
 doldur() { # şablon hedef
     mkdir -p "$(dirname "$2")"
-    sed -e "s|@SURUM@|$SURUM|g" -e "s|@KIMLIK@|$KIMLIK|g" -e "s|@SITE@|$SITE|g" -e "s|@BAKIMCI@|$BAKIMCI|g" \
-        -e "s|@TARIH@|$(date -u -d "@$SOURCE_DATE_EPOCH" +%F)|g" \
+    sed -e "s|@PAKET@|$PAKET|g" -e "s|@SURUM@|$SURUM|g" -e "s|@KIMLIK@|$KIMLIK|g" -e "s|@SITE@|$SITE|g" \
+        -e "s|@BAKIMCI@|$BAKIMCI|g" -e "s|@TARIH@|$(date -u -d "@$SOURCE_DATE_EPOCH" +%F)|g" \
         -e "s|@TARIH_RFC@|$(date -u -R -d "@$SOURCE_DATE_EPOCH")|g" "$SABLON/$1" >"$2"
     chmod 644 "$2"
 }
 
-# İkililer
-for ad in "${IKILILER[@]}"; do
-    kaynak=$IKILI_KLASORU/${KAYNAK_ADI[$ad]:-$ad}
+paket_ac() { # ad: PAKET, AGAC ve BELGE bundan sonra bu paketi gösterir
+    PAKET=$1 AGAC=$GECICI/$1/agac
+    BELGE=$AGAC/usr/share/doc/$PAKET
+    mkdir -p "$AGAC/DEBIAN" "$BELGE"
+    doldur copyright "$BELGE/copyright"
+    doldur changelog "$BELGE/changelog"
+    gzip -9n "$BELGE/changelog"
+}
+
+ikili_koy() { # ad kurulacağı-klasör
+    local kaynak=$IKILI_KLASORU/${KAYNAK_ADI[$1]:-$1}
     [[ -f $kaynak ]] || hata "ikili yok: $kaynak"
-    [[ ${kaynak##*/} == "$ad" ]] ||
-        uyari "${kaynak##*/} geçici olarak $ad adıyla paketlendi; program eski adı aradığı için bu paket yayınlanmaz"
-    install -D -m 755 "$kaynak" "$AGAC/usr/bin/$ad"
-    strip --strip-unneeded --remove-section=.comment "$AGAC/usr/bin/$ad"
+    [[ ${kaynak##*/} == "$1" ]] ||
+        uyari "${kaynak##*/} geçici olarak $1 adıyla paketlendi; program eski adı aradığı için bu paket yayınlanmaz"
+    install -D -m 755 "$kaynak" "$AGAC$2/$1"
+    strip --strip-unneeded --remove-section=.comment "$AGAC$2/$1"
+}
+
+bagimliliklar() { # ikililer (paket ağacına göre yol)
+    # dpkg-shlibdeps çalıştığı yerde bir debian/control dosyası görmek ister.
+    mkdir -p "$GECICI/$PAKET/debian"
+    printf 'Source: %s\n\nPackage: %s\nArchitecture: %s\n' "$PAKET" "$PAKET" "$MIMARI" >"$GECICI/$PAKET/debian/control"
+    local b
+    b=$(cd "$GECICI/$PAKET" && dpkg-shlibdeps -O "${@/#/-eagac}" | sed -n 's/^shlibs:Depends=//p')
+    [[ -n $b ]] || hata "$PAKET bağımlılıkları hesaplanamadı"
+    echo "$b"
+}
+
+DEBLER=()
+paket_kapat() { # mimari çıktı-klasörü açıklama-şablonu ek-alan...
+    local mimari=$1 yer=$2 aciklama=$3 deb
+    shift 3
+    (cd "$AGAC" && find . -path ./DEBIAN -prune -o -type f -printf '%P\0' | sort -z | xargs -0 md5sum) >"$AGAC/DEBIAN/md5sums"
+    {
+        printf '%s\n' "Package: $PAKET" "Version: $SURUM" "Architecture: $mimari" "Maintainer: $BAKIMCI" \
+            "Installed-Size: $(du -k -s --apparent-size --exclude=DEBIAN "$AGAC" | cut -f1)" "$@" \
+            "Section: utils" "Priority: optional" "Homepage: $SITE"
+        cat "$SABLON/$aciklama"
+    } >"$AGAC/DEBIAN/control"
+    chmod 644 "$AGAC/DEBIAN/control" "$AGAC/DEBIAN/md5sums"
+    mkdir -p "$yer"
+    deb=$(cd "$yer" && pwd)/${PAKET}_${SURUM}_$mimari.deb
+    dpkg-deb --root-owner-group -Zxz --build "$AGAC" "$deb"
+    (cd "$yer" && sha256sum "${deb##*/}" | tee "${deb##*/}.sha256")
+    DEBLER+=("$deb")
+}
+
+# --- sysblackbox. Kurulum betiği bilerek yok: simge, menü ve man önbelleklerini sistemin tetikleyicileri yeniler.
+paket_ac sysblackbox
+for ad in "${IKILILER[@]}"; do
+    ikili_koy "$ad" /usr/bin
+    doldur "$ad.1" "$AGAC/usr/share/man/man1/$ad.1"
+    gzip -9n "$AGAC/usr/share/man/man1/$ad.1"
 done
 grep -qaF "$KIMLIK" "$AGAC/usr/bin/sysblackbox" || hata "ikilinin uygulama kimliği kaynaktakinden farklı ($KIMLIK)"
-if grep -qaF "${HOME%/}/" "$AGAC"/usr/bin/*; then
-    ileti="ikililerde derleyenin ev klasörü yazıyor; bu paket yayınlanmaz"
-    if [[ -n $HAZIR ]]; then uyari "$ileti"; else hata "$ileti"; fi
-fi
-
-# Masaüstü dosyaları
 doldur sysblackbox.desktop "$AGAC/usr/share/applications/$KIMLIK.desktop"
 doldur metainfo.xml "$AGAC/usr/share/metainfo/$KIMLIK.metainfo.xml"
 SIMGELER=$AGAC/usr/share/icons/hicolor
 install -D -m 644 "$BURASI/simge/sysblackbox.svg" "$SIMGELER/scalable/apps/sysblackbox.svg"
 install -D -m 644 "$BURASI/simge/sysblackbox-symbolic.svg" "$SIMGELER/symbolic/apps/sysblackbox-symbolic.svg"
-
-# Belgeler
-for ad in "${IKILILER[@]}"; do
-    doldur "$ad.1" "$AGAC/usr/share/man/man1/$ad.1"
-    gzip -9n "$AGAC/usr/share/man/man1/$ad.1"
-done
-doldur copyright "$BELGE/copyright"
-doldur changelog "$BELGE/changelog"
-gzip -9n "$BELGE/changelog"
 install -m 644 "$KOK/README.md" "$KOK/README.tr.md" "$BELGE/"
 install -D -m 644 "$KOK/config/varsayilan.yaml" "$BELGE/examples/varsayilan.yaml"
+BAGIMLILIK=$(bagimliliklar "${IKILILER[@]/#//usr/bin/}")
+paket_kapat "$MIMARI" "$CIKTI" aciklama "Depends: $BAGIMLILIK" \
+    "Recommends: gnome-shell-extension-appindicator" "Suggests: sysblackbox-ros, sysblackbox-watt"
 
-# Bağımlılıklar ikililerden hesaplanır. dpkg-shlibdeps bir debian/control dosyası görmek ister.
-printf 'Source: %s\n\nPackage: %s\nArchitecture: %s\n' "$PAKET" "$PAKET" "$MIMARI" >"$GECICI/debian/control"
-BAGIMLILIK=$(cd "$GECICI" && dpkg-shlibdeps -O "${IKILILER[@]/#/-eagac/usr/bin/}" | sed -n 's/^shlibs:Depends=//p')
-[[ -n $BAGIMLILIK ]] || hata "bağımlılıklar hesaplanamadı"
+# --- sysblackbox-ros. ros1, ortak parçaları yanındaki ros klasöründen alır; ikisi yan yana durmalı.
+paket_ac sysblackbox-ros
+for k in ros ros1; do
+    fazla=$(find "$KOK/$k" -mindepth 1 -maxdepth 1 ! -name testler ! -name __pycache__ \
+        ! \( -type f \( -name '*.py' -o -name '*.md' -o -name varsayilan.yaml -o -name baslat.sh \) \))
+    [[ -z $fazla ]] || hata "pakete girip girmeyeceği belli olmayan dosya: $fazla"
+    hedef=$AGAC/usr/lib/sysblackbox/$k
+    mkdir -p "$hedef"
+    install -m 644 "$KOK/$k"/*.py "$KOK/$k/varsayilan.yaml" "$hedef/"
+    install -m 755 "$KOK/$k/baslat.sh" "$hedef/"
+    install -m 644 "$KOK/$k"/*.md "$BELGE/"
+done
+paket_kapat all "$CIKTI/ek" aciklama-ros "Depends: python3 (>= 3.8), python3-yaml, sysblackbox" \
+    "Suggests: ros-humble-ros-base | ros-jazzy-ros-base | ros-lyrical-ros-base | ros-noetic-ros-base"
 
-# Kurulum betiği (postinst vb.) bilerek yok: simge, menü ve man önbelleklerini sistemin tetikleyicileri yeniler.
-(cd "$AGAC" && find usr -type f -print0 | sort -z | xargs -0 md5sum) >"$AGAC/DEBIAN/md5sums"
-cat >"$AGAC/DEBIAN/control" <<SON
-Package: $PAKET
-Version: $SURUM
-Architecture: $MIMARI
-Maintainer: $BAKIMCI
-Installed-Size: $(du -k -s --apparent-size "$AGAC/usr" | cut -f1)
-Depends: $BAGIMLILIK
-Recommends: gnome-shell-extension-appindicator
-Section: utils
-Priority: optional
-Homepage: $SITE
-$(cat "$SABLON/aciklama")
-SON
-chmod 644 "$AGAC"/DEBIAN/*
+# --- sysblackbox-watt. Yetkili servis ana programdan sonra makinede kalmasın diye ona bağlıdır.
+paket_ac sysblackbox-watt
+ikili_koy sysblackbox-watt /usr/libexec
+for b in service socket; do
+    install -D -m 644 "$KOK/crates/watt-servisi/kurulum/sysblackbox-watt.$b" "$AGAC/lib/systemd/system/sysblackbox-watt.$b"
+done
+for b in postinst prerm postrm; do
+    install -m 755 "$BURASI/watt/$b" "$AGAC/DEBIAN/$b"
+done
+BAGIMLILIK=$(bagimliliklar /usr/libexec/sysblackbox-watt)
+# 247: birimdeki ProtectProc= ve ProcSubset= kısıtları daha eskisinde sessizce yok sayılır.
+paket_kapat "$MIMARI" "$CIKTI/ek" aciklama-watt "Depends: $BAGIMLILIK, sysblackbox, systemd (>= 247)"
 
-mkdir -p "$CIKTI"
-CIKTI=$(cd "$CIKTI" && pwd)
-DEB=$CIKTI/${PAKET}_${SURUM}_$MIMARI.deb
-dpkg-deb --root-owner-group -Zxz --build "$AGAC" "$DEB"
-(cd "$CIKTI" && sha256sum "${DEB##*/}" | tee "${DEB##*/}.sha256")
-
-"$BURASI/denetle.sh" "$DEB"
-echo "Paket: $DEB"
+"$BURASI/denetle.sh" "${DEBLER[@]}"
+printf 'Paket: %s\n' "${DEBLER[@]}"

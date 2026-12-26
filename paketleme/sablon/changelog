@@ -1,4 +1,4 @@
-sysblackbox (@SURUM@) jammy; urgency=medium
+@PAKET@ (@SURUM@) jammy; urgency=medium
 
   * Release @SURUM@. See @SITE@/releases
 

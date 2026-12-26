@@ -1,0 +1,12 @@
+Description: CPU power reading service for sysblackbox
+ Adds the processor's power draw in watts to sysblackbox.
+ .
+ Permissions: the kernel lets only root read the power counter, so this package
+ installs a system service. It runs as a temporary user with a single
+ capability, CAP_DAC_READ_SEARCH, which allows reading files regardless of their
+ permissions. The service is sandboxed: no network, no home folders, read-only
+ system. It takes no input and starts only when sysblackbox connects.
+ .
+ Remaining risk: every user and program on this computer can see the coarse
+ power value (whole watts, averaged over at least one second). Do not install it
+ if you share the computer with people you do not trust.
