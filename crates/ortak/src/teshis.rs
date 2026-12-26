@@ -14,6 +14,8 @@
 //! İşlemci ısınması ile işlemci doygunluğu birlikte söylenir: biri hızı düşüreni, öbürü yükü anlatır.
 //! Sıra: önce önem, eşitse `Tur` sırası.
 
+pub mod ros;
+
 use crate::ayar::TeshisAyari;
 use crate::kayit::{birlestir, Deger, GpuKaydi, Kayit, Program};
 use crate::olcum::AjanOlcumu;
