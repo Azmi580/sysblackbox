@@ -41,6 +41,13 @@ kara_kutu:
   gpu_guc_araligi_sn: 10      # Ekran kartının gücüne ve kısıtlamasına bakma sıklığı; bu sorgular pahalıdır (2-60)
   gpu_kisitlama_yuzde: 30     # Kısıtlamaya yalnız kart en az bu kadar doluyken bakılır (0-100)
   en_cok_mb: 64               # Bütün kaydın üst boyutu; aşılırsa en eskisi silinir (4-1024)
+  # ROS kaydı: seçilen topic'lerin hızı ve mesaj yaşı ile kaybolan node'ların adı da kayda girer.
+  # Mesaj içeriği yazılmaz. Açıkken ROS köprüsü oturum boyunca çalışır (ayrı Python süreci) ve ROS ağına katılır.
+  # Kapalıyken köprü hiç başlatılmaz. Kara kutu kapalıysa bu da çalışmaz.
+  ros_kaydi: false
+  # Dinlenecek topic'lerin tam adı, en çok 8; fazlası ve geçersiz ad atlanır. Boşsa yalnız kaybolan node'lar yazılır.
+  # Büyük mesajlı topic (kamera, nokta bulutu) dinlemek işlemciyi yorar.
+  ros_topicleri: []           # Örnek: ["/scan", "/robot/odom"]
 
 teshis:
   # "Neden yavaşladı?" eşikleri. Bir neden, son pencere_sn içinde toplam en_az_sn sürmedikçe söylenmez.
@@ -57,6 +64,14 @@ teshis:
   program_payi_yuzde: 25      # Program, kullanılan işlemcinin en az bu kadarını harcıyorsa adı söylenir (1-100)
   gpu_doygun_yuzde: 95        # Bu kullanımdan sonra ekran kartı dolu sayılır (1-100)
   gpu_guc_kullanim_yuzde: 80  # Güç sınırı ancak ekran kartı en az bu kadar doluyken neden sayılır (1-100)
+  # ROS kaydı: topic yavaşladığında bilgisayarın o andaki durumu. Aynı anda olması neden olduğunu göstermez.
+  ros_dusus_yuzde: 20         # Hız, alışılmış hızın en az bu kadar altına inerse düşüş sayılır (5-95)
+  ros_tolerans_yuzde: 10      # Alışılmış hız öğrenilirken aynı hız sayılan oynama (1-50)
+  ros_ogrenme_sn: 30          # Alışılmış sayılması için o hızda geçmesi gereken toplam süre (10-600)
+  ros_gecmis_sn: 300          # Alışılmış hızın arandığı, düşüşten önceki süre (60-3600)
+  ros_en_az_sn: 10            # Bundan kısa süren düşüş söylenmez (5-600)
+  ros_pay_sn: 10              # Düşüş birkaç saniye geç görünebilir; bilgisayarın durumuna bu kadar öncesinden bakılır (0-60)
+  ros_eslik_sn: 10            # Bilgisayardaki durum en az bu kadar sürdüyse düşüşe eşlik etmiş sayılır (5-600)
 
 bildirim:
   # Uzun süren sorunda masaüstü bildirimi. Nedenleri yukarıdaki teshis eşikleri belirler.

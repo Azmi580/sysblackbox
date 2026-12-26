@@ -5,6 +5,9 @@ use std::path::{Path, PathBuf};
 
 const VARSAYILAN: &str = include_str!("../../../config/varsayilan.yaml");
 const EN_BUYUK_DOSYA: u64 = 64 * 1024;
+/// ROS köprüsü aynı anda en çok bu kadar topic dinler.
+pub const EN_COK_ROS_TOPIC: usize = 8;
+const EN_UZUN_ROS_TOPIC: usize = 256;
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Ayar {
@@ -42,6 +45,9 @@ pub struct KaraKutuAyari {
     pub gpu_guc_araligi_sn: u64,
     pub gpu_kisitlama_yuzde: u64,
     pub en_cok_mb: u64,
+    pub ros_kaydi: bool,
+    /// Geçerli, yinelenmeyen adlar; en çok `EN_COK_ROS_TOPIC`.
+    pub ros_topicleri: Vec<String>,
 }
 
 /// Alanların açıklaması `config/varsayilan.yaml` dosyasında.
@@ -60,6 +66,13 @@ pub struct TeshisAyari {
     pub program_payi_yuzde: u64,
     pub gpu_doygun_yuzde: u64,
     pub gpu_guc_kullanim_yuzde: u64,
+    pub ros_dusus_yuzde: u64,
+    pub ros_tolerans_yuzde: u64,
+    pub ros_ogrenme_sn: u64,
+    pub ros_gecmis_sn: u64,
+    pub ros_en_az_sn: u64,
+    pub ros_pay_sn: u64,
+    pub ros_eslik_sn: u64,
 }
 
 /// Alanların açıklaması `config/varsayilan.yaml` dosyasında.
@@ -119,6 +132,8 @@ impl Ayar {
         };
         let gpu_goster = |d: &Value| ust_bar(d, "gpu_goster")?.as_bool();
         let kutu_acik = |d: &Value| d.get("kara_kutu")?.get("acik")?.as_bool();
+        let ros_kaydi = |d: &Value| d.get("kara_kutu")?.get("ros_kaydi")?.as_bool();
+        let ros_topicleri = |d: &Value| Some(topic_listesi(d.get("kara_kutu")?.get("ros_topicleri")?.as_sequence()?));
         let bildirim_acik = |d: &Value| d.get("bildirim")?.get("acik")?.as_bool();
         let kutu = |ad: &str, az: u64, cok: u64| sayi("kara_kutu", ad, az, cok);
         let teshis = |ad: &str, az: u64, cok: u64| sayi("teshis", ad, az, cok);
@@ -150,6 +165,10 @@ impl Ayar {
                 gpu_guc_araligi_sn: kutu("gpu_guc_araligi_sn", 2, 60),
                 gpu_kisitlama_yuzde: kutu("gpu_kisitlama_yuzde", 0, 100),
                 en_cok_mb: kutu("en_cok_mb", 4, 1024),
+                ros_kaydi: ros_kaydi(&k).or_else(|| ros_kaydi(&v)).expect("varsayılan ros_kaydi geçerli olmalı"),
+                ros_topicleri: ros_topicleri(&k)
+                    .or_else(|| ros_topicleri(&v))
+                    .expect("varsayılan ros_topicleri geçerli olmalı"),
             },
             teshis: TeshisAyari {
                 pencere_sn: teshis("pencere_sn", 20, 600),
@@ -165,6 +184,13 @@ impl Ayar {
                 program_payi_yuzde: teshis("program_payi_yuzde", 1, 100),
                 gpu_doygun_yuzde: teshis("gpu_doygun_yuzde", 1, 100),
                 gpu_guc_kullanim_yuzde: teshis("gpu_guc_kullanim_yuzde", 1, 100),
+                ros_dusus_yuzde: teshis("ros_dusus_yuzde", 5, 95),
+                ros_tolerans_yuzde: teshis("ros_tolerans_yuzde", 1, 50),
+                ros_ogrenme_sn: teshis("ros_ogrenme_sn", 10, 600),
+                ros_gecmis_sn: teshis("ros_gecmis_sn", 60, 3600),
+                ros_en_az_sn: teshis("ros_en_az_sn", 5, 600),
+                ros_pay_sn: teshis("ros_pay_sn", 0, 60),
+                ros_eslik_sn: teshis("ros_eslik_sn", 5, 600),
             },
             bildirim: BildirimAyari {
                 acik: bildirim_acik(&k)
@@ -176,6 +202,26 @@ impl Ayar {
             },
         }
     }
+}
+
+fn topic_listesi(liste: &[Value]) -> Vec<String> {
+    let mut sonuc: Vec<String> = Vec::new();
+    for t in liste.iter().filter_map(Value::as_str).filter(|t| ros_topic_gecerli(t)) {
+        if sonuc.len() < EN_COK_ROS_TOPIC && !sonuc.iter().any(|s| s == t) {
+            sonuc.push(t.to_owned());
+        }
+    }
+    sonuc
+}
+
+/// Köprünün kuralının aynısı (`robotik::sozlesme::topic_gecerli`); eşitliği ajanın testi denetler.
+pub fn ros_topic_gecerli(ad: &str) -> bool {
+    let parca = |p: &str| {
+        !p.is_empty()
+            && !p.starts_with(|c: char| c.is_ascii_digit())
+            && p.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
+    };
+    ad.len() <= EN_UZUN_ROS_TOPIC && ad.strip_prefix('/').is_some_and(|a| a.split('/').all(parca))
 }
 
 /// `#RRGGBB`
@@ -232,6 +278,24 @@ mod testler {
         let a = Ayar::metinden("kara_kutu: {acik: false, ozet_gun: 7, en_cok_mb: 1}\nteshis: {pencere_sn: 30}");
         assert_eq!((a.kara_kutu.acik, a.kara_kutu.ozet_gun, a.teshis.pencere_sn), (false, 7, 30));
         assert_eq!(a.kara_kutu.en_cok_mb, v.kara_kutu.en_cok_mb);
+    }
+
+    #[test]
+    fn ros_kaydi_ayarlari() {
+        let v = Ayar::metinden("").kara_kutu;
+        assert!(!v.ros_kaydi && v.ros_topicleri.is_empty());
+        let oku = |m: &str| Ayar::metinden(&format!("kara_kutu: {{ros_kaydi: true, ros_topicleri: {m}}}")).kara_kutu;
+        let a = oku(r#"["/scan", "scan", "/scan", 5, "/a b", "/2a", "/a/", "/robot/odom", [x], "/a\n"]"#);
+        assert!(a.ros_kaydi);
+        assert_eq!(a.ros_topicleri, ["/scan", "/robot/odom"]);
+        let cok: Vec<String> = (0..20).map(|i| format!("/t{i}")).collect();
+        assert_eq!(oku(&format!("{cok:?}")).ros_topicleri, cok[..EN_COK_ROS_TOPIC]);
+        for bozuk in ["/scan", "5", "{a: 1}", "null"] {
+            assert!(oku(bozuk).ros_topicleri.is_empty(), "{bozuk}");
+        }
+        assert!(!Ayar::metinden("kara_kutu: {ros_kaydi: evet}").kara_kutu.ros_kaydi);
+        let t = Ayar::metinden("teshis: {ros_dusus_yuzde: 99, ros_pay_sn: 0}").teshis;
+        assert_eq!((t.ros_dusus_yuzde, t.ros_pay_sn), (20, 0));
     }
 
     #[test]
