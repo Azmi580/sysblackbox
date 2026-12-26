@@ -8,7 +8,9 @@ satır başına bir JSON komut okur. Log yalnız stderr'e gider.
 - Bilinmeyen değer `null` olur. Zamanlar Unix zamanı, milisaniyedir.
 - Adlar ağdan gelir, güvenilmezdir: 256 karakterde kesilir, ROS adında olamayacak karakterler `?` olur.
   Yine de düz metin olarak gösterilmeli.
-- stdin kapanınca köprü çıkar; takılırsa 3 saniye sonra kendini kapatır.
+- stdin kapanınca veya SIGTERM/SIGINT gelince köprü çıkar; takılırsa (ör. stdout okunmuyorsa) 3 saniye sonra
+  kendini kapatır.
+- `baslat.sh` yüklü ROS ortamına uyar; yoksa kurulu en yeni ROS 2'yi, yalnız Noetic varsa ROS 1 köprüsünü başlatır.
 - Ayarlar `varsayilan.yaml` içindedir; `--ayar DOSYA` ile değiştirilir.
 
 ## Komutlar (stdin)
@@ -39,7 +41,7 @@ Başka komut yoktur. Bir satır en çok 4096 bayttır; topic tam adıyla (`/` il
 
 | `kod` | Anlamı | Çıkış kodu |
 |---|---|---|
-| `ros_yok` | ROS 2 Humble kurulu değil ya da ortamı yüklenemedi | 3 |
+| `ros_yok` | ROS 2 kurulu değil ya da ortamı yüklenemedi | 3 |
 | `ros_baslamadi` | ROS başlatılamadı | 4 |
 
 `RMW_IMPLEMENTATION` kurulu olmayan bir pakete ayarlıysa ROS süreci kendisi kapatır ve `hata` satırı gelmez.
@@ -75,6 +77,7 @@ Her gönderim tam listedir. Büyük liste birden çok satıra bölünür: `tur_n
 Kesinlik kuralı: Fast DDS kimliği PID'in yalnız son 16 bitini taşır. Makine kimliği bu bilgisayara ait olduğu
 doğrulanmadan tek başına `olasi` sayılır. Doğrulama: argümanı da tutan bir node, köprünün kendi aboneliği veya
 `ROS_LOCALHOST_ONLY=1`. CycloneDDS'te kimlik PID taşımaz; argümansız node'lar çoğu zaman `bilinmiyor` kalır.
+Aynı tam adı taşıyan birden çok node varsa argüman kanıt sayılmaz, süreçler `aday_pidler`e yazılır.
 Yalnız argümana dayanan `kesin`, ağdaki başka bir makinede aynı tam adlı node varken yanılabilir.
 
 ### `kayboldu`: node kaybı kesinleşince bir kez
@@ -153,7 +156,8 @@ CycloneDDS varış zamanını bildirmez; yaş ve sapmaya birkaç milisaniyelik o
 ```
 
 `neden`: `bozuk_json`, `satir_cok_uzun`, `bilinmeyen_komut`, `gecersiz_topic`, `sinir_dolu` (en çok 8),
-`izlenmiyor`. Zaten izlenen topic için `izle` `tamam` döner.
+`izlenmiyor`, `kuyruk_dolu`. Sonuncusu: 100 komut beklerken gelen bir veya daha çok komut atıldı; atılanlara ayrı
+cevap yazılmaz. Zaten izlenen topic için `izle` `tamam` döner.
 
 ## Yapmadıkları
 
