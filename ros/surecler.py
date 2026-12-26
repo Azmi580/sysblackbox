@@ -121,7 +121,7 @@ class SurecTablosu:
         except (OSError, ValueError, IndexError):
             return None
         # Program adı ve yorumlayıcıyla çalışan betiğin adı.
-        adlar = {kisa} | {os.path.basename(a).removesuffix(".py") for a in argumanlar[:2]}
+        adlar = {kisa} | {re.sub(r"\.py$", "", os.path.basename(a)) for a in argumanlar[:2]}
         node_adlari, uzay, sim = argumanlari_coz(argumanlar)
         return Surec(pid, baslangic, ust, frozenset(adlar - {""}), node_adlari, uzay, sim,
                      kesinlesti=acik - baslangic / self._tik > _OTURMA_SN)
@@ -170,14 +170,22 @@ def _argumanla(ad, uzay, tablo, ros_mu):
     return _yapraklar(tam, tablo), _yapraklar(zayif, tablo)
 
 
-def _on_ek_esle(on_ek, ad, uzay, tablo, ros_mu, makineler, yalniz_yerel):
+def _celisiyor(s, ad, uzay):
+    """Süreç argümanla başka bir ad veya namespace almış mı?"""
+    return bool(s.node_adlari) and ad not in s.node_adlari or s.uzay is not None and s.uzay != uzay
+
+
+def _on_ek_esle(on_ek, ad, uzay, tek, tablo, ros_mu, makineler, yalniz_yerel):
     tam, zayif = _argumanla(ad, uzay, tablo, ros_mu)
     if on_ek is not None and on_ek[:2] == FASTDDS:
         makine = on_ek[2:4]
         if not yalniz_yerel and makineler and makine not in makineler:
             return Eslesme(makine="baska")
         son16 = pid_son16(on_ek)
-        adaylar = [s for s in tablo.values() if s.pid & 0xFFFF == son16 and ros_mu(s)]
+        # Son 16 bit başka süreçle çakışabilir: argümanı çelişen elenir. Component container'daki parçalar da
+        # burada elenir ama `esle` onları kapsayıcının katılımcısından bulur.
+        adaylar = [s for s in tablo.values()
+                   if s.pid & 0xFFFF == son16 and not _celisiyor(s, ad, uzay) and ros_mu(s)]
         ortak = [s for s in tam if s in adaylar]
         if len(ortak) == 1:
             makineler.add(makine)
@@ -185,6 +193,8 @@ def _on_ek_esle(on_ek, ad, uzay, tablo, ros_mu, makineler, yalniz_yerel):
         if yalniz_yerel or makine in makineler:
             return _tek(adaylar, "kesin", ("kimlik",), "bu")
         return _tek(adaylar, "olasi", ("kimlik",))
+    if not tek:  # Aynı adlı node'lardan hangisinin bu süreç olduğunu argüman söylemez.
+        return Eslesme(adaylar=tuple(sorted(s.pid for s in tam or zayif)))
     if tam:
         return _tek(tam, "kesin", ("arguman",))
     if zayif:
@@ -211,8 +221,8 @@ def esle(dugumler, tablo, ros_mu, makineler, yalniz_yerel=False):
     makineler: bu bilgisayara ait olduğu anlaşılan makine kimlikleri; yenisi öğrenilirse eklenir.
     """
     def tur():
-        return {(d, o): _on_ek_esle(o, *d, tablo, ros_mu, makineler, yalniz_yerel)
-                for d, (on_ekler, _) in dugumler.items() for o in (on_ekler or (None,))}
+        return {(d, o): _on_ek_esle(o, *d, sayi == 1 and len(on_ekler) < 2, tablo, ros_mu, makineler, yalniz_yerel)
+                for d, (on_ekler, sayi) in dugumler.items() for o in (on_ekler or (None,))}
 
     bilinen = len(makineler)
     parcalar = tur()
