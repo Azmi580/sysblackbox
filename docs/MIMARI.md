@@ -264,6 +264,17 @@ Tahmindir, 1. aşamanın sonunda ölçülüp kesinleşecek:
 
 Her aşama çalışır durumda biter; sonraki aşama öncekinin denetimi bitmeden başlamaz.
 
+## Notlar: sonra bakılacak
+
+Sırası belirlenmedi, şimdi yapılmayacak.
+
+- **Intel ve AMD ekran kartları:** NVIDIA'daki gibi grafikli sayfa; paylaşımlı (Intel UHD/Iris, AMD APU) ve
+  harici AMD kartlar. İki kartlı dizüstünde her kart ayrı gösterilir. Araştırılacak kaynaklar (doğrulanmadı):
+  - AMD: `amdgpu` sürücüsünün `/sys/class/drm` altındaki kullanım, VRAM, saat, sıcaklık ve güç değerleri.
+  - Intel: `/sys/class/drm` altındaki saat hızı; kullanım yüzdesi için işlem başına `/proc/PID/fdinfo`.
+    Toplam kullanım root isteyebilir. Paylaşımlı kartın kendi belleği yoktur, RAM kullanır; ekranda belirtilir.
+  - Eldeki makinede Intel UHD 630 ile denenebilir; AMD için başka makine gerekir.
+
 ## Henüz denenmeyenler
 
 - Üst bar yazısının Wayland oturumunda görünmesi
