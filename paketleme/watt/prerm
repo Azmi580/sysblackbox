@@ -1,0 +1,7 @@
+#!/bin/sh
+# Kaldırmada da güncellemede de durur; güncellemede yeni sürümü postinst başlatır.
+set -e
+
+if [ -d /run/systemd/system ]; then
+    deb-systemd-invoke stop sysblackbox-watt.socket sysblackbox-watt.service >/dev/null || true
+fi
