@@ -216,7 +216,10 @@ class DugumTakip:
         self.kayitlar = {}
 
     def guncelle(self, adlar, zaman_ms):
-        """Bu turda görülen tam adları işler; bu turda kaybolduğu kesinleşenleri döner."""
+        """Bu turda görülen tam adları işler; bu turda kaybolduğu kesinleşenleri döner: `[(ad, kaybolma_ms)]`.
+
+        Kaybolan kayıt sınır yüzünden hemen silinmiş olabilir; zaman bu yüzden birlikte verilir.
+        """
         kaybolan = []
         for ad in adlar:
             k = self.kayitlar.get(ad)
@@ -234,7 +237,7 @@ class DugumTakip:
             if k["eksik"] >= self._kayip_turu:
                 k["durum"] = "kayboldu"
                 k["kaybolma_ms"] = k["son_gorulme_ms"]
-                kaybolan.append(ad)
+                kaybolan.append((ad, k["kaybolma_ms"]))
         eski = sorted((a for a, k in self.kayitlar.items() if k["durum"] == "kayboldu"),
                       key=lambda a: self.kayitlar[a]["kaybolma_ms"])
         for ad in eski[:max(0, len(eski) - self._en_cok_kaybolan)]:

@@ -19,6 +19,7 @@ SURUM = "0.1.0"
 CIKIS_BEKLEME_SN = 3
 EN_COK_BEKLEYEN_KOMUT = 100
 BIR_UYANISTA_EN_COK = 100
+CIKIS_SINYALLERI = (signal.SIGINT, signal.SIGTERM)
 
 
 def log(metin):
@@ -29,9 +30,26 @@ def simdi_ms():
     return time.time_ns() // 10**6
 
 
+def cikis_iste(komutlar):
+    """Çıkışı başlatır. Ana iş parçacığı dolu bir boruda ya da DDS kapanışında takılırsa süreç geride kalmaz."""
+    komutlar.put(("cik", None))
+    time.sleep(CIKIS_BEKLEME_SN)
+    os._exit(0)
+
+
+def sinyal_bekle(komutlar):
+    """SIGINT ve SIGTERM'i ayrı iş parçacığında bekler; ana iş parçacığı takılı olsa da çalışır."""
+    signal.sigwait(CIKIS_SINYALLERI)
+    cikis_iste(komutlar)
+
+
 def stdin_oku(komutlar):
-    """stdin'i ayrı iş parçacığında okur; kapanınca çıkışı başlatır."""
+    """stdin'i ayrı iş parçacığında okur; kapanınca çıkışı başlatır.
+
+    Kapanışı kaçırmamak için hiç beklemez: kuyruk doluysa gelen komutlar atılır, bir kez bildirilir.
+    """
     ayirici = cekirdek.SatirAyirici()
+    tasti = False
     while True:
         try:
             veri = os.read(0, 65536)
@@ -40,13 +58,13 @@ def stdin_oku(komutlar):
         if not veri:
             break
         for satir in ayirici.ekle(veri):
-            while komutlar.qsize() >= EN_COK_BEKLEYEN_KOMUT:
-                time.sleep(0.05)
-            komutlar.put(("satir", satir))
-    komutlar.put(("cik", None))
-    # Ana iş parçacığı dolu bir boruda ya da DDS kapanışında takılırsa süreç geride kalmasın.
-    time.sleep(CIKIS_BEKLEME_SN)
-    os._exit(0)
+            if komutlar.qsize() < EN_COK_BEKLEYEN_KOMUT:
+                komutlar.put(("satir", satir))
+                tasti = False
+            elif not tasti:
+                komutlar.put(("tasti", None))
+                tasti = True
+    cikis_iste(komutlar)
 
 
 class Izlenen:
@@ -136,7 +154,10 @@ class Kopru:
             return True
         if tur == "cik":
             return False
-        self.komut_isle(satir)
+        if tur == "tasti":
+            self.yazici.yaz("cevap", komut=None, topic=None, sonuc="hata", neden="kuyruk_dolu")
+        else:
+            self.komut_isle(satir)
         return True
 
     # --- Komutlar ---
@@ -281,16 +302,16 @@ class Kopru:
 
         zaman = simdi_ms()
         adlar = {cekirdek.tam_ad(*s): s for s in sayilar}
-        for ad in self.takip.guncelle(adlar, zaman):
-            self.yazici.yaz("kayboldu", dugum=cekirdek.temiz_ad(ad),
-                            zaman_ms=self.takip.kayitlar[ad]["kaybolma_ms"])
+        for ad, kaybolma_ms in self.takip.guncelle(adlar, zaman):
+            self.yazici.yaz("kayboldu", dugum=cekirdek.temiz_ad(ad), zaman_ms=kaybolma_ms)
         self.dugum_sayisi = sum(1 for d in self.takip.kayitlar.values() if d["durum"] != "kayboldu")
         self.dugumleri_yaz(adlar, sayilar, yayinlar, abonelikler, kendi, toplam_dugum)
         yield
         self.topicleri_yaz(len(listesi))
-        for topic in self.izlenen:
-            self.abone_ol(topic)
-            yield
+        for topic in list(self.izlenen):  # Araya giren izle/birak komutu sözlüğü değiştirir.
+            if topic in self.izlenen:
+                self.abone_ol(topic)
+                yield
         self.kesif_ms = round((time.monotonic() - bas) * 1000, 1)
 
     def topic_ozeti(self, tipler, yayin, abone):
@@ -479,8 +500,9 @@ def main():
     ayar = ayar_modulu.yukle(secenek.parse_args().ayar)
 
     komutlar = queue.SimpleQueue()
-    for s in (signal.SIGINT, signal.SIGTERM):
-        signal.signal(s, lambda *_: komutlar.put(("cik", None)))
+    # Öteki iş parçacıkları (DDS'inkiler dahil) bu engeli devralır; sinyali yalnız bekleyen alır.
+    signal.pthread_sigmask(signal.SIG_BLOCK, CIKIS_SINYALLERI)
+    threading.Thread(target=sinyal_bekle, args=(komutlar,), daemon=True).start()
     threading.Thread(target=stdin_oku, args=(komutlar,), daemon=True).start()
 
     ros = None

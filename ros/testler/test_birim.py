@@ -156,7 +156,7 @@ class Takip(unittest.TestCase):
     def test_kaybolma_zamani_son_gorulmedir(self):
         t = c.DugumTakip(3, 10)
         t.guncelle({"/a"}, 1)
-        self.assertEqual([t.guncelle(set(), z) for z in (2, 3, 4, 5)], [[], [], ["/a"], []])
+        self.assertEqual([t.guncelle(set(), z) for z in (2, 3, 4, 5)], [[], [], [("/a", 1)], []])
         self.assertEqual(t.kayitlar["/a"]["kaybolma_ms"], 1)
         t.guncelle({"/a"}, 9)
         self.assertEqual((t.kayitlar["/a"]["gorunme_ms"], t.kayitlar["/a"]["geri_gelme"]), (9, 1))
@@ -243,6 +243,28 @@ class Esleme(unittest.TestCase):
         on_ek = b"\x01\x10" + b"x" * 10  # PID taşımayan kimlik
         r = self.esle({("kutu", "/"): ([on_ek], 1), ("parca", "/"): ([on_ek], 1)}, [surec(10, ["kutu"])])
         self.assertEqual((r["parca", "/"].pid, r["parca", "/"].kanit), (10, ("ayni_katilimci",)))
+
+    def test_son16_cakisinca_celisen_surec_elenir(self):
+        celisen = surec(10, ["z"])
+        self.assertIsNone(self.bir([kimlik(10)], [celisen], yalniz_yerel=True).pid)
+        self.assertIsNone(self.bir([kimlik(10)], [surec(10, uzay="/x")], yalniz_yerel=True).pid)
+        e = self.bir([kimlik(10)], [celisen, surec(10 + 65536)], yalniz_yerel=True)
+        self.assertEqual((e.pid, e.kesinlik), (10 + 65536, "kesin"))
+
+    def test_component_container_celisen_sayilmaz(self):
+        # Parçaların adı kapsayıcının argümanında yazmaz; aynı katılımcıda oldukları için yine bulunurlar.
+        r = self.esle({("kutu", "/"): ([kimlik(10)], 1), ("parca", "/"): ([kimlik(10)], 1)}, [surec(10, ["kutu"])])
+        self.assertEqual((r["parca", "/"].pid, r["parca", "/"].kesinlik), (10, "kesin"))
+
+    def test_ayni_adli_node_yalniz_argumanla_kesin_olmaz(self):
+        o1, o2 = b"\x01\x10" + b"x" * 10, b"\x01\x10" + b"y" * 10
+        for on_ekler in ([o1, o2], [o1], []):
+            with self.subTest(len(on_ekler)):
+                e = self.bir(on_ekler, [surec(10, ["a"]), surec(20)], sayi=2)
+                self.assertEqual((e.pid, e.kesinlik, e.adaylar), (None, "bilinmiyor", (10,)))
+        # Aynı katılımcıdaki başka node'lara da yanlış PID bulaşmamalı.
+        r = self.esle({("a", "/"): ([o1, o2], 2), ("b", "/"): ([o2], 1)}, [surec(10, ["a"])])
+        self.assertIsNone(r["b", "/"].pid)
 
     def test_olen_surecin_kimligi_ayiklanir(self):
         eski, yeni = kimlik(70000), kimlik(70001)
