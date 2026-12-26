@@ -1,0 +1,12 @@
+# Soketi systemd açar; servis ilk bağlantıda başlar, istemci kalmayınca kapanır.
+[Unit]
+Description=sysblackbox CPU power socket
+
+[Socket]
+ListenStream=/run/sysblackbox-watt.sock
+# Makinedeki her kullanıcı yuvarlanmış watt değerini görebilir. Servis bu soketten hiçbir şey okumaz.
+SocketMode=0666
+RemoveOnStop=yes
+
+[Install]
+WantedBy=sockets.target

@@ -1,0 +1,62 @@
+# Tek başına açılmaz; sysblackbox-watt.socket başlatır.
+[Unit]
+Description=sysblackbox CPU power reader
+Requires=sysblackbox-watt.socket
+After=sysblackbox-watt.socket
+
+[Service]
+ExecStart=/usr/libexec/sysblackbox-watt
+StandardInput=socket
+# Yazılmazsa çıktı da sokete, yani istemciye gider.
+StandardOutput=journal
+StandardError=journal
+
+# Kimlik: geçici kullanıcı ve tek yetki. energy_uj yalnız root'a açık olduğundan okuma yetkisi gerekir.
+DynamicUser=yes
+CapabilityBoundingSet=CAP_DAC_READ_SEARCH
+AmbientCapabilities=CAP_DAC_READ_SEARCH
+NoNewPrivileges=yes
+# PrivateUsers= açılmaz: yetki yalnız yeni kullanıcı alanında geçerli olur, energy_uj okunamaz.
+
+# Dosyalar. Tek yetki her dosyayı okumaya yeter; gizli bilgi bulunan yerler bu yüzden tamamen kapatılır.
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+InaccessiblePaths=-/etc -/var -/boot -/srv -/opt -/mnt -/media
+InaccessiblePaths=-/run/NetworkManager -/run/netplan -/run/credentials
+ProtectProc=invisible
+ProcSubset=pid
+UMask=0777
+
+# Çekirdek. ProtectKernelTunables /sys'i salt okunur yapar, gizlemez; powercap okunmaya devam eder.
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+
+# Ağ
+PrivateNetwork=yes
+RestrictAddressFamilies=AF_UNIX
+IPAddressDeny=any
+
+# Süreç
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+RemoveIPC=yes
+KeyringMode=private
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+# @privileged içindeki open_by_handle_at, okuma yetkisiyle yukarıdaki dosya kısıtlarını aşabilirdi.
+SystemCallFilter=~@privileged @resources @keyring @ipc @mount
+SystemCallErrorNumber=EPERM
+
+# Kaynak sınırı: bağlantı yağmuru işlemciyi yormasın.
+CPUQuota=5%
+MemoryMax=16M
+TasksMax=4
