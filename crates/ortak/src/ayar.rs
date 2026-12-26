@@ -1,0 +1,254 @@
+use crate::metin::DilSecimi;
+use serde_yaml_ng::Value;
+use std::io::Read;
+use std::path::{Path, PathBuf};
+
+const VARSAYILAN: &str = include_str!("../../../config/varsayilan.yaml");
+const EN_BUYUK_DOSYA: u64 = 64 * 1024;
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Ayar {
+    pub acilis_gecikmesi_sn: u64,
+    pub yenileme_ms: u64,
+    pub gpu_yenileme_ms: u64,
+    pub cpu_bicimi: String,
+    pub gpu_bicimi: String,
+    pub gpu_goster: bool,
+    /// Kırmızı, yeşil, mavi.
+    pub cpu_rengi: [u8; 3],
+    pub gpu_rengi: [u8; 3],
+    pub cpu_sicaklik_uyari_c: u64,
+    pub cpu_sicaklik_kritik_c: u64,
+    pub gpu_sicaklik_uyari_c: u64,
+    pub gpu_sicaklik_kritik_c: u64,
+    pub gecmis_sn: u64,
+    pub kara_kutu: KaraKutuAyari,
+    pub teshis: TeshisAyari,
+    pub bildirim: BildirimAyari,
+}
+
+/// Alanların açıklaması `config/varsayilan.yaml` dosyasında.
+#[derive(Debug, Clone, PartialEq)]
+pub struct KaraKutuAyari {
+    pub acik: bool,
+    pub ayrinti_saat: u64,
+    pub ozet_gun: u64,
+    pub ayrinti_araligi_sn: u64,
+    pub ozet_araligi_dk: u64,
+    pub yazma_araligi_sn: u64,
+    pub program_araligi_sn: u64,
+    pub cpu_sicrama_yuzde: u64,
+    pub ram_sicrama_yuzde: u64,
+    pub gpu_guc_araligi_sn: u64,
+    pub gpu_kisitlama_yuzde: u64,
+    pub en_cok_mb: u64,
+}
+
+/// Alanların açıklaması `config/varsayilan.yaml` dosyasında.
+#[derive(Debug, Clone, PartialEq)]
+pub struct TeshisAyari {
+    pub pencere_sn: u64,
+    pub en_az_sn: u64,
+    pub isi_kisma_yuzde: u64,
+    pub bellek_bekleme_yuzde: u64,
+    pub bellek_az_yuzde: u64,
+    pub takas_mb_sn: u64,
+    pub disk_bekleme_yuzde: u64,
+    pub disk_mesgul_yuzde: u64,
+    pub cpu_doygun_yuzde: u64,
+    pub cpu_bekleme_yuzde: u64,
+    pub program_payi_yuzde: u64,
+    pub gpu_doygun_yuzde: u64,
+    pub gpu_guc_kullanim_yuzde: u64,
+}
+
+/// Alanların açıklaması `config/varsayilan.yaml` dosyasında.
+#[derive(Debug, Clone, PartialEq)]
+pub struct BildirimAyari {
+    pub acik: bool,
+    pub pencere_sn: u64,
+    pub en_az_sn: u64,
+    pub sessizlik_dk: u64,
+}
+
+/// `$XDG_CONFIG_HOME/sistem-paneli/ayar.yaml` ya da `~/.config/...`.
+pub fn kullanici_ayar_yolu() -> Option<PathBuf> {
+    let kok = std::env::var_os("XDG_CONFIG_HOME")
+        .map(PathBuf::from)
+        .filter(|p| p.is_absolute())
+        .or_else(|| Some(PathBuf::from(std::env::var_os("HOME")?).join(".config")))?;
+    Some(kok.join("sistem-paneli/ayar.yaml"))
+}
+
+/// Panelin ayar dosyasının yanına yazdığı `dil.yaml`. Yoksa ya da bozuksa sistem dili.
+pub fn dil_secimi() -> DilSecimi {
+    let yol = kullanici_ayar_yolu().map(|y| y.with_file_name("dil.yaml"));
+    dil_metinden(yol.and_then(|y| sinirli_oku(&y)).as_deref().unwrap_or(""))
+}
+
+fn dil_metinden(metin: &str) -> DilSecimi {
+    let v: Value = serde_yaml_ng::from_str(metin).unwrap_or(Value::Null);
+    v.get("dil").and_then(|d| DilSecimi::anahtardan(d.as_str()?)).unwrap_or_default()
+}
+
+impl Ayar {
+    /// Kullanıcı dosyasını varsayılanların üstüne okur. Asla hata vermez.
+    pub fn yukle() -> Self {
+        let metin = kullanici_ayar_yolu().and_then(|y| sinirli_oku(&y));
+        Self::metinden(metin.as_deref().unwrap_or(""))
+    }
+
+    pub fn metinden(kullanici: &str) -> Self {
+        let v: Value = serde_yaml_ng::from_str(VARSAYILAN).expect("gömülü varsayılan ayar geçerli olmalı");
+        let k: Value = serde_yaml_ng::from_str(kullanici).unwrap_or(Value::Null);
+        let sayi = |bolum: &str, ad: &str, az: u64, cok: u64| {
+            let al = |d: &Value| d.get(bolum)?.get(ad)?.as_u64().filter(|s| (az..=cok).contains(s));
+            al(&k).or_else(|| al(&v)).expect("varsayılan sayı aralıkta olmalı")
+        };
+        let ust_bar = |d: &Value, ad: &str| d.get("ust_bar")?.get(ad).cloned();
+        let bicim = |ad: &str| {
+            let al = |d: &Value| {
+                let s = ust_bar(d, ad)?.as_str()?.to_owned();
+                (!s.trim().is_empty() && s.chars().count() <= 80 && !s.chars().any(char::is_control)).then_some(s)
+            };
+            al(&k).or_else(|| al(&v)).expect("varsayılan biçim geçerli olmalı")
+        };
+        let renk = |ad: &str| {
+            let al = |d: &Value| renk_coz(ust_bar(d, ad)?.as_str()?);
+            al(&k).or_else(|| al(&v)).expect("varsayılan renk geçerli olmalı")
+        };
+        let gpu_goster = |d: &Value| ust_bar(d, "gpu_goster")?.as_bool();
+        let kutu_acik = |d: &Value| d.get("kara_kutu")?.get("acik")?.as_bool();
+        let bildirim_acik = |d: &Value| d.get("bildirim")?.get("acik")?.as_bool();
+        let kutu = |ad: &str, az: u64, cok: u64| sayi("kara_kutu", ad, az, cok);
+        let teshis = |ad: &str, az: u64, cok: u64| sayi("teshis", ad, az, cok);
+        let bildirim = |ad: &str, az: u64, cok: u64| sayi("bildirim", ad, az, cok);
+        Ayar {
+            acilis_gecikmesi_sn: sayi("ajan", "acilis_gecikmesi_sn", 0, 300),
+            yenileme_ms: sayi("ajan", "yenileme_ms", 250, 10_000),
+            gpu_yenileme_ms: sayi("ajan", "gpu_yenileme_ms", 500, 30_000),
+            cpu_bicimi: bicim("cpu_bicimi"),
+            gpu_bicimi: bicim("gpu_bicimi"),
+            gpu_goster: gpu_goster(&k).or_else(|| gpu_goster(&v)).expect("varsayılan gpu_goster geçerli olmalı"),
+            cpu_rengi: renk("cpu_rengi"),
+            gpu_rengi: renk("gpu_rengi"),
+            cpu_sicaklik_uyari_c: sayi("esikler", "cpu_sicaklik_uyari_c", 30, 110),
+            cpu_sicaklik_kritik_c: sayi("esikler", "cpu_sicaklik_kritik_c", 30, 110),
+            gpu_sicaklik_uyari_c: sayi("esikler", "gpu_sicaklik_uyari_c", 30, 110),
+            gpu_sicaklik_kritik_c: sayi("esikler", "gpu_sicaklik_kritik_c", 30, 110),
+            gecmis_sn: sayi("grafik", "gecmis_sn", 30, 3600),
+            kara_kutu: KaraKutuAyari {
+                acik: kutu_acik(&k).or_else(|| kutu_acik(&v)).expect("varsayılan kara_kutu.acik geçerli olmalı"),
+                ayrinti_saat: kutu("ayrinti_saat", 1, 168),
+                ozet_gun: kutu("ozet_gun", 1, 365),
+                ayrinti_araligi_sn: kutu("ayrinti_araligi_sn", 5, 60),
+                ozet_araligi_dk: kutu("ozet_araligi_dk", 1, 60),
+                yazma_araligi_sn: kutu("yazma_araligi_sn", 10, 600),
+                program_araligi_sn: kutu("program_araligi_sn", 10, 600),
+                cpu_sicrama_yuzde: kutu("cpu_sicrama_yuzde", 5, 100),
+                ram_sicrama_yuzde: kutu("ram_sicrama_yuzde", 1, 100),
+                gpu_guc_araligi_sn: kutu("gpu_guc_araligi_sn", 2, 60),
+                gpu_kisitlama_yuzde: kutu("gpu_kisitlama_yuzde", 0, 100),
+                en_cok_mb: kutu("en_cok_mb", 4, 1024),
+            },
+            teshis: TeshisAyari {
+                pencere_sn: teshis("pencere_sn", 20, 600),
+                en_az_sn: teshis("en_az_sn", 5, 600),
+                isi_kisma_yuzde: teshis("isi_kisma_yuzde", 1, 100),
+                bellek_bekleme_yuzde: teshis("bellek_bekleme_yuzde", 1, 100),
+                bellek_az_yuzde: teshis("bellek_az_yuzde", 1, 50),
+                takas_mb_sn: teshis("takas_mb_sn", 1, 10_000),
+                disk_bekleme_yuzde: teshis("disk_bekleme_yuzde", 1, 100),
+                disk_mesgul_yuzde: teshis("disk_mesgul_yuzde", 1, 100),
+                cpu_doygun_yuzde: teshis("cpu_doygun_yuzde", 1, 100),
+                cpu_bekleme_yuzde: teshis("cpu_bekleme_yuzde", 1, 100),
+                program_payi_yuzde: teshis("program_payi_yuzde", 1, 100),
+                gpu_doygun_yuzde: teshis("gpu_doygun_yuzde", 1, 100),
+                gpu_guc_kullanim_yuzde: teshis("gpu_guc_kullanim_yuzde", 1, 100),
+            },
+            bildirim: BildirimAyari {
+                acik: bildirim_acik(&k)
+                    .or_else(|| bildirim_acik(&v))
+                    .expect("varsayılan bildirim.acik geçerli olmalı"),
+                pencere_sn: bildirim("pencere_sn", 30, 1800),
+                en_az_sn: bildirim("en_az_sn", 30, 1800),
+                sessizlik_dk: bildirim("sessizlik_dk", 1, 1440),
+            },
+        }
+    }
+}
+
+/// `#RRGGBB`
+fn renk_coz(metin: &str) -> Option<[u8; 3]> {
+    let onalti = metin.strip_prefix('#').filter(|r| r.len() == 6 && r.bytes().all(|b| b.is_ascii_hexdigit()))?;
+    let [_, r, g, b] = u32::from_str_radix(onalti, 16).ok()?.to_be_bytes();
+    Some([r, g, b])
+}
+
+pub(crate) fn sinirli_oku(yol: &Path) -> Option<String> {
+    if !std::fs::metadata(yol).ok()?.is_file() {
+        return None;
+    }
+    let mut metin = String::new();
+    let dosya = std::fs::File::open(yol).ok()?;
+    dosya.take(EN_BUYUK_DOSYA + 1).read_to_string(&mut metin).ok()?;
+    (metin.len() as u64 <= EN_BUYUK_DOSYA).then_some(metin)
+}
+
+#[cfg(test)]
+mod testler {
+    use super::*;
+
+    #[test]
+    fn bos_ve_bozuk_dosya_varsayilana_duser() {
+        let v = Ayar::metinden("");
+        assert_eq!(v.acilis_gecikmesi_sn, 10);
+        assert_eq!(Ayar::metinden("{{{ bozuk"), v);
+        assert_eq!(Ayar::metinden("ajan: [1, 2]"), v);
+    }
+
+    #[test]
+    fn gecerli_deger_alinir_aralik_disi_atilir() {
+        let a = Ayar::metinden("ajan: {yenileme_ms: 500, gpu_yenileme_ms: 1, acilis_gecikmesi_sn: -5}");
+        assert_eq!((a.yenileme_ms, a.gpu_yenileme_ms, a.acilis_gecikmesi_sn), (500, 2000, 10));
+    }
+
+    #[test]
+    fn ust_bar_ayarlari() {
+        let v = Ayar::metinden("");
+        assert!(v.gpu_goster);
+        assert_eq!(v.cpu_rengi, [0x35, 0xC5, 0xF0]);
+        let a = Ayar::metinden("ust_bar: {gpu_goster: false, cpu_rengi: '#ff8000', gpu_rengi: '#12é45', cpu_bicimi: 5}");
+        assert_eq!((a.gpu_goster, a.cpu_rengi), (false, [255, 128, 0]));
+        assert_eq!((a.gpu_rengi, a.cpu_bicimi), (v.gpu_rengi, v.cpu_bicimi));
+    }
+
+    #[test]
+    fn kara_kutu_ve_teshis_ayarlari() {
+        let v = Ayar::metinden("");
+        assert!(v.kara_kutu.acik);
+        assert_eq!((v.kara_kutu.ayrinti_saat, v.kara_kutu.ozet_gun), (24, 30));
+        assert!(v.teshis.en_az_sn <= v.teshis.pencere_sn);
+        let a = Ayar::metinden("kara_kutu: {acik: false, ozet_gun: 7, en_cok_mb: 1}\nteshis: {pencere_sn: 30}");
+        assert_eq!((a.kara_kutu.acik, a.kara_kutu.ozet_gun, a.teshis.pencere_sn), (false, 7, 30));
+        assert_eq!(a.kara_kutu.en_cok_mb, v.kara_kutu.en_cok_mb);
+    }
+
+    #[test]
+    fn bildirim_ayarlari() {
+        let v = Ayar::metinden("").bildirim;
+        assert!(!v.acik && v.en_az_sn <= v.pencere_sn);
+        let a = Ayar::metinden("bildirim: {acik: true, sessizlik_dk: 0, en_az_sn: 60}").bildirim;
+        assert_eq!((a.acik, a.sessizlik_dk, a.en_az_sn), (true, v.sessizlik_dk, 60));
+        assert!(!Ayar::metinden("bildirim: {acik: evet}").bildirim.acik);
+    }
+
+    #[test]
+    fn dil_dosyasi() {
+        assert_eq!(dil_metinden("# seçim\ndil: en\n"), DilSecimi::En);
+        assert_eq!(dil_metinden("dil: \"tr\""), DilSecimi::Tr);
+        for bozuk in ["", "dil: xx", "dil: [1]", "{{{"] {
+            assert_eq!(dil_metinden(bozuk), DilSecimi::Sistem, "{bozuk}");
+        }
+    }
+}
