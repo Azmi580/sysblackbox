@@ -1,0 +1,7 @@
+Description: system monitor that aims to explain why your computer is slow
+ sysblackbox shows processor, memory, disk and NVIDIA graphics usage with live
+ charts, lists running processes and manages startup applications. A small
+ agent puts usage and temperature in the top bar.
+ .
+ It runs without root privileges, makes no network connections and sends no
+ telemetry. The NVIDIA driver is optional.

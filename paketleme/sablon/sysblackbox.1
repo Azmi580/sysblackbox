@@ -1,0 +1,36 @@
+.TH SYSBLACKBOX 1 "@TARIH@" "sysblackbox @SURUM@" "User Commands"
+.SH NAME
+sysblackbox \- system monitor window
+.SH SYNOPSIS
+.B sysblackbox
+.RB [ \-\-demo ]
+.RB [ \-\-sayfa
+.IR ID ]
+.SH DESCRIPTION
+Shows live processor, memory, disk and NVIDIA graphics charts, running
+processes and startup applications.
+Measurements come from
+.BR sysblackbox\-agent (1),
+which must be running. The application menu entry starts both.
+.SH OPTIONS
+.TP
+.B \-\-demo
+Run with simulated data and without the agent.
+.TP
+.BI \-\-sayfa " ID"
+Open the page with the given ID. IDs are Turkish, for example
+.B disk
+or
+.BR islemler .
+.TP
+.B \-\-help
+Show all options.
+.SH FILES
+.TP
+.I /usr/share/doc/sysblackbox/examples/varsayilan.yaml
+Default settings with explanations (in Turkish). Its header names the file for
+your own settings.
+.SH SEE ALSO
+.BR sysblackbox\-agent (1)
+.PP
+@SITE@

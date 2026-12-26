@@ -1,0 +1,10 @@
+sysblackbox
+Source: @SITE@
+
+Copyright: 2026 Azmi580
+
+License: TBD
+ No license has been chosen for this project yet.
+
+The programs are statically linked with third-party Rust crates that carry
+their own licenses. Cargo.lock in the source repository lists them.

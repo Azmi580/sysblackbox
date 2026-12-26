@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Lisans seçilince metadata_license ve project_license eklenecek.
+     Ekran görüntüsü hazır olunca screenshots eklenecek. -->
+<component type="desktop-application">
+  <id>@KIMLIK@</id>
+  <name>sysblackbox</name>
+  <summary>See what is using your computer's resources</summary>
+  <summary xml:lang="tr">Bilgisayarının kaynaklarını neyin kullandığını gör</summary>
+  <developer_name>Azmi580</developer_name>
+  <description>
+    <p>sysblackbox is a system monitor for Ubuntu. Its goal is to explain in plain language why your computer is slow.</p>
+    <p xml:lang="tr">sysblackbox, Ubuntu için bir sistem izleyicidir. Amacı, bilgisayarının neden yavaşladığını açık bir dille anlatmaktır.</p>
+    <p>Available today:</p>
+    <p xml:lang="tr">Bugün kullanılabilenler:</p>
+    <ul>
+      <li>Live charts for processor, memory, disks and NVIDIA graphics cards</li>
+      <li xml:lang="tr">İşlemci, bellek, disk ve NVIDIA ekran kartı için canlı grafikler</li>
+      <li>Process list with search, sorting and safe termination</li>
+      <li xml:lang="tr">Arama, sıralama ve güvenli sonlandırma sunan işlem listesi</li>
+      <li>Startup application management</li>
+      <li xml:lang="tr">Başlangıç uygulamalarını yönetme</li>
+      <li>Usage and temperature in the top bar</li>
+      <li xml:lang="tr">Üst barda kullanım ve sıcaklık</li>
+    </ul>
+    <p>It runs without root privileges, makes no network connections and sends no telemetry.</p>
+    <p xml:lang="tr">Root yetkisi istemez, ağa bağlanmaz ve telemetri göndermez.</p>
+  </description>
+  <launchable type="desktop-id">@KIMLIK@.desktop</launchable>
+  <icon type="stock">sysblackbox</icon>
+  <url type="homepage">@SITE@</url>
+  <url type="bugtracker">@SITE@/issues</url>
+  <provides>
+    <binary>sysblackbox</binary>
+    <binary>sysblackbox-agent</binary>
+  </provides>
+  <content_rating type="oars-1.1"/>
+  <releases>
+    <release version="@SURUM@" date="@TARIH@"/>
+  </releases>
+</component>

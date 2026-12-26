@@ -1,0 +1,16 @@
+[Desktop Entry]
+Type=Application
+Name=sysblackbox
+GenericName=System Monitor
+GenericName[tr]=Sistem İzleyici
+Comment=See what is using your computer's resources
+Comment[tr]=Bilgisayarının kaynaklarını neyin kullandığını gör
+Keywords=system;monitor;task manager;process;cpu;gpu;memory;disk;temperature;
+Keywords[tr]=sistem;izleyici;görev yöneticisi;işlem;işlemci;ekran kartı;bellek;disk;sıcaklık;
+# Pencere ölçümleri ajandan alır. Ajan zaten çalışıyorsa ikincisi kendiliğinden kapanır.
+Exec=sh -c "sysblackbox-agent & exec sysblackbox"
+TryExec=sysblackbox
+Icon=sysblackbox
+Terminal=false
+StartupNotify=true
+Categories=System;Monitor;GTK;

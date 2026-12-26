@@ -1,0 +1,31 @@
+.TH SYSBLACKBOX\-AGENT 1 "@TARIH@" "sysblackbox @SURUM@" "User Commands"
+.SH NAME
+sysblackbox\-agent \- top bar indicator and measurement agent of sysblackbox
+.SH SYNOPSIS
+.B sysblackbox\-agent
+.RB [ \-\-gecikmeli " | " \-\-bir\-kez ]
+.SH DESCRIPTION
+Reads system sensors, shows usage and temperature in the top bar and sends
+measurements to the
+.BR sysblackbox (1)
+window over a Unix socket that only the current user can open.
+It runs as a normal user. A second copy exits immediately.
+.PP
+It does not start at login by default. Turn this on from the menu of the top
+bar icon.
+.SH OPTIONS
+.TP
+.B \-\-gecikmeli
+Wait for the configured startup delay first. Used when starting at login.
+.TP
+.B \-\-bir\-kez
+Print one measurement as JSON and exit.
+.SH FILES
+.TP
+.I /usr/share/doc/sysblackbox/examples/varsayilan.yaml
+Default settings with explanations (in Turkish). Its header names the file for
+your own settings.
+.SH SEE ALSO
+.BR sysblackbox (1)
+.PP
+@SITE@
