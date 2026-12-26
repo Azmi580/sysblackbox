@@ -1,5 +1,7 @@
 //! Servisten son watt değerini bekletmeden alır.
 
+use rustix::io::Errno;
+use rustix::net::{connect, socket_with, AddressFamily, SocketAddrUnix, SocketFlags, SocketType};
 use std::io::{ErrorKind, Read};
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
@@ -42,7 +44,7 @@ impl Istemci {
         let simdi = Instant::now();
         if self.akis.is_none() && simdi >= self.sonraki_deneme {
             self.sonraki_deneme = simdi + DENEME_ARASI;
-            self.akis = UnixStream::connect(&self.yol).ok().filter(|a| a.set_nonblocking(true).is_ok());
+            self.akis = baglan(&self.yol);
         }
         if !self.gelenleri_al(simdi) {
             self.akis = None;
@@ -76,6 +78,17 @@ impl Istemci {
             }
         }
         true
+    }
+}
+
+/// Standart `connect` servisin kuyruğu doluyken bekler; bu beklemez, dolu kuyruğu (EAGAIN) servis yok sayar.
+fn baglan(yol: &Path) -> Option<UnixStream> {
+    let bayrak = SocketFlags::NONBLOCK | SocketFlags::CLOEXEC;
+    let soket = socket_with(AddressFamily::UNIX, SocketType::STREAM, bayrak, None).ok()?;
+    match connect(&soket, &SocketAddrUnix::new(yol).ok()?) {
+        // INPROGRESS: bağlantı sürüyor. Tamamlanmazsa ilk okuma hata verir ve soket bırakılır.
+        Ok(()) | Err(Errno::INPROGRESS) => Some(soket.into()),
+        Err(_) => None,
     }
 }
 

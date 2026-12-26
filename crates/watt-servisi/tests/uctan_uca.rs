@@ -147,6 +147,22 @@ fn kaynak_yoksa_baglanti_kapanir() {
 }
 
 #[test]
+fn dolu_kuyruk_cagirani_bekletmez() {
+    let a = Agac::yeni();
+    let yol = a.kok().join("soket");
+    let dinleyici = UnixListener::bind(&yol).unwrap();
+    // Kuyruk en küçüğe indirilir; kabul edilmeyen tek bağlantı onu doldurur.
+    rustix::net::listen(&dinleyici, 0).unwrap();
+    let _bekleyen = UnixStream::connect(&yol).unwrap();
+    let (yolla, al) = std::sync::mpsc::channel();
+    spawn(move || {
+        let mut i = Istemci::adresle(&yol);
+        let _ = yolla.send([i.oku(), i.oku()]);
+    });
+    assert_eq!(al.recv_timeout(Duration::from_secs(2)), Ok([None, None]), "bağlantı çağıranı durdurdu");
+}
+
+#[test]
 fn servis_yoksa_none() {
     let a = Agac::yeni();
     assert_eq!(Istemci::adresle(&a.kok().join("yok")).oku(), None);
