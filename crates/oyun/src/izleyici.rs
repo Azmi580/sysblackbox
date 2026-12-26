@@ -113,7 +113,7 @@ pub fn kayit_oku(yol: &Path, sinir: &Sinir) -> io::Result<Kayit> {
         if !p.devami_var {
             k.baslangic_ms = o.baslangic_ms;
             k.atlanan_satir = o.cozucu.atlanan();
-            k.sinir_asildi = p.sinir_asildi;
+            k.sinir_asildi = o.sinir_asildi;
             return Ok(k);
         }
     }
@@ -129,6 +129,7 @@ struct Okuyucu {
     atliyor: bool,
     cozucu: Cozucu,
     alinan: usize,
+    sinir_asildi: bool,
     baslangic_ms: Option<u64>,
 }
 
@@ -137,7 +138,6 @@ struct Parca {
     ornekler: Vec<Ornek>,
     bastan: bool,
     devami_var: bool,
-    sinir_asildi: bool,
 }
 
 fn kimlik(m: &Metadata) -> (u64, u64) {
@@ -164,6 +164,7 @@ impl Okuyucu {
             atliyor: false,
             cozucu: Cozucu::default(),
             alinan: 0,
+            sinir_asildi: false,
             baslangic_ms: None,
         })
     }
@@ -178,6 +179,7 @@ impl Okuyucu {
             self.atliyor = false;
             self.cozucu = Cozucu::default();
             self.alinan = 0;
+            self.sinir_asildi = false;
             self.baslangic_ms = None;
             p.bastan = true;
         }
@@ -210,13 +212,15 @@ impl Okuyucu {
                     p.ornekler.clear();
                     p.bastan = true;
                     self.alinan = 0;
+                    self.sinir_asildi = false;
+                    self.baslangic_ms = None;
                 }
                 Satir::Ornek(o) if self.alinan < sinir.en_cok_ornek => {
                     p.ornekler.push(o);
                     self.alinan += 1;
                     son_ornek = Some(o);
                 }
-                Satir::Ornek(_) => p.sinir_asildi = true,
+                Satir::Ornek(_) => self.sinir_asildi = true,
                 Satir::Atlandi => {}
             }
             self.kalan.clear();
@@ -224,7 +228,7 @@ impl Okuyucu {
         if let Some(o) = son_ornek.filter(|_| self.okunan == m.len()) {
             self.baslangic_ms = unix_ms(&m).and_then(|t| t.checked_sub(o.gecen_ns / 1_000_000));
         }
-        p.sinir_asildi |= self.okunan >= sinir.en_buyuk_dosya && m.len() > sinir.en_buyuk_dosya;
+        self.sinir_asildi |= self.okunan >= sinir.en_buyuk_dosya && m.len() > sinir.en_buyuk_dosya;
         p.devami_var = !tampon.is_empty() && self.okunan < hedef;
         Ok(p)
     }
@@ -293,7 +297,7 @@ impl Izleyici {
             ornekler: p.ornekler,
             baslangic_ms: okuyucu.baslangic_ms,
             devami_var: p.devami_var,
-            sinir_asildi: p.sinir_asildi,
+            sinir_asildi: okuyucu.sinir_asildi,
         })
     }
 
@@ -477,6 +481,40 @@ mod testler {
         assert!(kisa.sinir_asildi && kisa.ornekler.len() < 20 && kisa.baslangic_ms.is_none());
         let tam = kayit_oku(&yol, &Sinir { en_buyuk_dosya: metin.len() as u64, ..Default::default() }).unwrap();
         assert_eq!((tam.ornekler.len(), tam.sinir_asildi), (100, false));
+    }
+
+    #[test]
+    fn sinir_bilgisi_sonraki_parcada_kaybolmaz() {
+        let k = GeciciKlasor::yeni();
+        let sinir = Sinir { en_cok_ornek: 2, yoklama_basina: 50, ..Default::default() };
+        let yol = k.yaz(A, &format!("{}{}", kayit(Surum::V069, &[10.0; 5]), "bozuk\n".repeat(50)));
+        let o = kayit_oku(&yol, &sinir).unwrap();
+        assert_eq!((o.ornekler.len(), o.sinir_asildi), (2, true));
+
+        let mut i = Izleyici::yeni(k.yol(), sinir);
+        while i.yokla().unwrap().devami_var {}
+        assert!(i.yokla().unwrap().sinir_asildi);
+        // Yeni kayıt ve kesilmiş dosya sıfırdan başlar.
+        k.ekle(A, &kayit(Surum::V069, &[10.0]));
+        while i.yokla().unwrap().devami_var {}
+        assert!(!i.yokla().unwrap().sinir_asildi);
+        k.ekle(A, &kayit(Surum::V069, &[10.0; 5]));
+        while i.yokla().unwrap().devami_var {}
+        assert!(i.yokla().unwrap().sinir_asildi);
+        k.yaz(A, &kayit(Surum::V069, &[10.0]));
+        while i.yokla().unwrap().devami_var {}
+        assert!(!i.yokla().unwrap().sinir_asildi);
+    }
+
+    #[test]
+    fn ikinci_baslikta_eski_baslangic_kalmaz() {
+        let k = GeciciKlasor::yeni();
+        k.yaz(A, &kayit(Surum::V069, &[10.0]));
+        let mut i = izle(&k);
+        assert!(i.yokla().unwrap().baslangic_ms.is_some());
+        k.ekle(A, &basliklar(Surum::V069));
+        let y = i.yokla().unwrap();
+        assert_eq!((y.yeni_kayit, y.baslangic_ms), (true, None));
     }
 
     #[test]
