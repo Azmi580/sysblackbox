@@ -610,7 +610,7 @@ mod testler {
             pid,
             baslangic_zamani: baslangic,
             uid: 1000,
-            kullanici: "azmi".to_owned(),
+            kullanici: "kullanici".to_owned(),
             comm: comm.to_owned(),
             ad: comm.to_owned(),
             simge: Some("code".to_owned()),
