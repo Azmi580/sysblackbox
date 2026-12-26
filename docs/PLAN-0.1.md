@@ -31,7 +31,7 @@ Kararların nedeni [MIMARI.md](MIMARI.md), kurallar [GUVENLIK.md](GUVENLIK.md) i
 
 Her sürüm bir öncekinin denetimi bitince başlar. Gerçek oyun, robot veya donanım isteyen denemeler "denenmedi" kalır.
 
-Oyun modu, güç profili sorunu çözülmeden pencereye eklenmez.
+Oyun modu yalnız `balanced` profilinde açılacak biçimde yeniden yazıldı; düğmesi pencereye eklenebilir.
 
 ## Yayından önce proje sahibinin kararı
 

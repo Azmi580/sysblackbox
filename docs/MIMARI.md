@@ -164,9 +164,9 @@ eklenmez. Kullanıcı metni görür, kendisi kopyalar; program hiçbir yere gön
 `power-profiles-daemon` üzerinden, D-Bus ile performans profili. Profil kalıcı değiştirilmez, `HoldProfile`
 ile tutulur; program çökse bile servis tutmayı kaldırır. Servis yoksa düğme gizlenir. Root gerekmez.
 
-Dikkat: 22.04'teki servis (0.10.1), tutma kalkınca açılışta yüklediği profile değil `balanced`a döndü (tek deneme).
-Bu yüzden zaten etkin olan profil tutulmaz. Kullanıcının profili `power-saver` ise bırakınca `balanced`a
-kayabilir; oyun modu yayınlanmadan önce bu durum çözülecek ya da kullanıcı açıkça uyarılacak.
+22.04'teki servis (0.10.1), tutma kalkınca önceki profile değil `balanced`a döndü. Bu yüzden oyun modu yalnız etkin
+profil `balanced` iken açılır: `performance` ise zaten etkindir, `power-saver` ise ayara dokunulmaz ve nedeni yazılır.
+Kullanıcı profili elle değiştirirse oyun modu biter. Gerçek serviste henüz denenmedi.
 
 ### 21. Yüzen gösterge
 
