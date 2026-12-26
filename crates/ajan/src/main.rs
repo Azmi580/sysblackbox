@@ -9,6 +9,7 @@ mod ham;
 mod kara_kutu;
 mod otomatik;
 mod pencere;
+mod ros;
 mod simge;
 mod soket;
 mod toplayici;
@@ -96,11 +97,14 @@ fn calis(gecikmeli: bool) -> Result<(), Box<dyn Error>> {
         eprintln!("XDG_RUNTIME_DIR yok: soket açılmadı, yalnız üst bar çalışacak");
     }
 
+    // Kara kutudan önce tanımlı: çıkışta önce kayıt diske yazılır, sonra köprünün kapanması beklenir.
+    let mut ros;
     let mut toplayici = Toplayici::yeni();
     let mut gpu = gpu::GpuOkuyucu::baslat(Duration::from_millis(ayar.gpu_yenileme_ms), &ayar.kara_kutu);
     let mut ust_bar = ust_bar::UstBar::baslat(ajan_yolu)?;
     // Düşünce (çıkışta) bekleyen kayıtları yazar.
     let mut kara_kutu = kara_kutu::KaraKutu::ac(&ayar.kara_kutu);
+    ros = kara_kutu.as_ref().and_then(|_| ros::RosKaydedici::ac(&ayar.kara_kutu));
     let mut bildirimci = bildirim::Bildirimci::ac(&ayar, kara_kutu.is_some())?;
     let aralik = Duration::from_millis(ayar.yenileme_ms);
     let mut sonraki = Instant::now() + ILK_OLCUM_ARASI;
@@ -140,7 +144,8 @@ fn calis(gecikmeli: bool) -> Result<(), Box<dyn Error>> {
         }
         if let Some(k) = &mut kara_kutu {
             let gecen = baslangic.elapsed();
-            if let (Some(kayit), Some(b)) = (k.ekle(&olcum, gecen), &mut bildirimci) {
+            let ros = ros.as_mut().and_then(|r| r.al());
+            if let (Some(kayit), Some(b)) = (k.ekle(&olcum, ros, gecen), &mut bildirimci) {
                 b.ekle(kayit, gecen);
             }
         }

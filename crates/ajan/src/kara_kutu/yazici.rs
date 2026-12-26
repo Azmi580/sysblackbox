@@ -190,7 +190,7 @@ mod testler {
     use super::*;
     use crate::gecici::GeciciKlasor;
     use ortak::ayar::Ayar;
-    use ortak::kayit::oku;
+    use ortak::kayit::{oku, Deger, Hiz, KaybolanDugum, RosKaydi, TopicKaydi};
     use std::os::unix::fs::symlink;
     use std::time::{Duration, SystemTime};
 
@@ -315,6 +315,36 @@ mod testler {
         }
         assert!(numaralar(&y, Katman::Ayrinti)[0] > 1);
         assert_eq!(numaralar(&y, Katman::Ozet), [1, 2]);
+    }
+
+    /// En uzun adlarla dolu ROS kaydı, en küçük boy sınırında bile sınırı aştırmaz ve geri okunur.
+    #[test]
+    fn dolu_ros_kaydinda_boy_siniri_korunur() {
+        let bas = bas();
+        let g = GeciciKlasor::yeni();
+        let mut y = yazici(&g, "kara_kutu: {en_cok_mb: 4, ayrinti_saat: 168}");
+        let ad = |i: usize| format!("/{i:0>255}");
+        let hz = Some(Hiz { ort: 12345.67, en_az: 12345.67 });
+        let yas_ms = Some(Deger::tek(12345.6));
+        let ros = RosKaydi {
+            topicler: (0..8).map(|i| TopicKaydi { ad: ad(i), hz, yas_ms }).collect(),
+            kaybolanlar: (0..16).map(|i| KaybolanDugum { ad: ad(i), son_gorulme_ms: bas }).collect(),
+            kaybolan_fazla: 9,
+        };
+        // Bir yazmada birikebilecek en çok kayıt: 5 saniyede bir kayıt, 10 dakikada bir yazma.
+        for tur in 0..30 {
+            let k: Vec<Kayit> =
+                (0..120).map(|i| Kayit { ros: Some(ros.clone()), ..kayit(bas + tur * 120 + i) }).collect();
+            y.ekle(Katman::Ayrinti, &k, bas).unwrap();
+            let boy: u64 = dosyalar(&y.klasor, Katman::Ayrinti)
+                .iter()
+                .map(|(_, yol)| std::fs::metadata(yol).unwrap().len())
+                .sum();
+            assert!(boy <= 4 * 1024 * 1024, "{boy}");
+        }
+        assert!(numaralar(&y, Katman::Ayrinti)[0] > 1);
+        let okunan = oku(&y.klasor, Katman::Ayrinti, 0, u64::MAX);
+        assert!(okunan.len() >= 120 && okunan.iter().all(|k| k.ros.as_ref() == Some(&ros)));
     }
 
     #[test]

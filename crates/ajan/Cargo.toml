@@ -6,6 +6,7 @@ rust-version.workspace = true
 
 [dependencies]
 ortak = { path = "../ortak" }
+robotik = { path = "../robotik" }
 watt-servisi = { path = "../watt-servisi" }
 serde_json.workspace = true
 libc = "0.2"

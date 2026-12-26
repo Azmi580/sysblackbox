@@ -8,7 +8,7 @@ mod programlar;
 mod yazici;
 
 use ortak::ayar::KaraKutuAyari;
-use ortak::kayit::{birlestir, kayit_klasoru, Katman, Kayit};
+use ortak::kayit::{birlestir, kayit_klasoru, Katman, Kayit, RosKaydi};
 use ortak::olcum::AjanSatiri;
 use programlar::{ProgramKaynagi, Programlar};
 use std::path::PathBuf;
@@ -78,7 +78,8 @@ impl KaraKutu {
     }
 
     /// `gecen`: ajan başlayalı geçen süre (uyku sayılmaz). Ayrıntılı kayıt tamamlandıysa onu verir.
-    pub fn ekle(&mut self, s: &AjanSatiri, gecen: Duration) -> Option<Kayit> {
+    /// `ros`: önceki ölçümden beri gelen ROS verisi.
+    pub fn ekle(&mut self, s: &AjanSatiri, ros: Option<RosKaydi>, gecen: Duration) -> Option<Kayit> {
         let simdi = An { gecen, duvar_ms: s.ajan.olcum.zaman_ms };
         let Some(once) = self.onceki.replace(simdi) else {
             // İlk ölçümün süresi belli değildir. Program kullanımı da iki tarama arasındaki farktır.
@@ -92,7 +93,7 @@ impl KaraKutu {
             self.ozeti_kapat();
             self.onceki_yuzde = None;
         }
-        self.ornekler.push(Kayit::satirdan(s, sure_ms));
+        self.ornekler.push(Kayit { ros, ..Kayit::satirdan(s, sure_ms) });
 
         // Yarım ölçüm payı: aralık tam bölünmese de kayıt en yakın ölçümde kapanır.
         let mut tamamlanan = None;
@@ -203,7 +204,7 @@ mod testler {
     use super::*;
     use crate::gecici::GeciciKlasor;
     use ortak::ayar::Ayar;
-    use ortak::kayit::{oku, sil, Deger, Program};
+    use ortak::kayit::{oku, sil, Deger, Hiz, KaybolanDugum, Program, TopicKaydi};
     use ortak::olcum::{AjanOlcumu, Cekirdek, Cpu, Olcum};
     use std::cell::Cell;
     use std::path::Path;
@@ -226,6 +227,8 @@ mod testler {
         klasor: PathBuf,
         gecen: u64,
         duvar: u64,
+        /// Her ölçümle birlikte verilen ROS verisi.
+        ros: Option<RosKaydi>,
         /// `ekle` çağrılarının verdiği kayıtlar.
         tamamlanan: Vec<Kayit>,
     }
@@ -238,7 +241,7 @@ mod testler {
             let kutu = KaraKutu::yeni(&ayar, klasor.clone(), Box::new(SahteKaynak(tarama.clone())));
             // Dosyaların yazılış zamanı gerçek saatten gelir; deneme de şimdiden başlar.
             let duvar = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs();
-            Deneme { kutu: Some(kutu), tarama, klasor, gecen: 0, duvar, tamamlanan: Vec::new() }
+            Deneme { kutu: Some(kutu), tarama, klasor, gecen: 0, duvar, ros: None, tamamlanan: Vec::new() }
         }
 
         fn ilerle(&mut self, sn: u64, cpu: f32) {
@@ -247,7 +250,7 @@ mod testler {
                 let olcum = Olcum { zaman_ms: self.duvar * 1000, cpu, ..Default::default() };
                 let ajan = AjanOlcumu { olcum, ..Default::default() };
                 let s = AjanSatiri { ajan, ..Default::default() };
-                self.tamamlanan.extend(self.kutu.as_mut().unwrap().ekle(&s, Duration::from_secs(self.gecen)));
+                self.tamamlanan.extend(self.kutu.as_mut().unwrap().ekle(&s, self.ros.clone(), Duration::from_secs(self.gecen)));
                 self.gecen += 1;
                 self.duvar += 1;
             }
@@ -377,6 +380,34 @@ mod testler {
         let mut liste = Vec::new();
         (0..EN_COK_BEKLEYEN as u64 + 3).for_each(|i| sinirli_ekle(&mut liste, Kayit { zaman_ms: i, ..Default::default() }));
         assert_eq!((liste.len(), liste[0].zaman_ms), (EN_COK_BEKLEYEN, 3));
+    }
+
+    #[test]
+    fn ros_verisi_kayda_ve_ozete_girer() {
+        let g = GeciciKlasor::yeni();
+        let mut d = Deneme::yeni(&g);
+        let veri = |hz, kayip: &[&str]| {
+            let kaybolanlar = kayip.iter().map(|a| KaybolanDugum { ad: a.to_string(), son_gorulme_ms: 1 }).collect();
+            let topic = TopicKaydi { ad: "/t".into(), hz: Some(Hiz { ort: hz, en_az: hz }), yas_ms: None };
+            Some(RosKaydi { topicler: vec![topic], kaybolanlar, kaybolan_fazla: 0 })
+        };
+        d.ros = veri(20.0, &[]);
+        d.ilerle(11, 10.0);
+        // Köprü durdu: kayıt sürer, ROS alanı boş kalır.
+        d.ros = None;
+        d.ilerle(10, 10.0);
+        d.ros = veri(5.0, &["/lidar"]);
+        d.ilerle(1, 10.0);
+        d.ros = veri(5.0, &[]);
+        d.ilerle(9, 10.0);
+        d.kutu = None;
+        let k = d.oku(Katman::Ayrinti);
+        let hz = |k: &Kayit| k.ros.as_ref().map(|r| r.topicler[0].hz.unwrap().ort);
+        assert_eq!(k.iter().map(hz).collect::<Vec<_>>(), [Some(20.0), None, Some(5.0)]);
+        assert_eq!(k[2].ros.as_ref().unwrap().kaybolanlar.len(), 1);
+        let o = d.oku(Katman::Ozet).remove(0).ros.unwrap();
+        assert_eq!(o.topicler[0].hz, Some(Hiz { ort: 12.5, en_az: 5.0 }));
+        assert_eq!(o.kaybolanlar[0].ad, "/lidar");
     }
 
     #[test]
