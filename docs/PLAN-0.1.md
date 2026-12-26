@@ -22,7 +22,14 @@ Kararların nedeni [MIMARI.md](MIMARI.md), kurallar [GUVENLIK.md](GUVENLIK.md) i
 | 7 | Son denetim | Farklı modelle kod ve güvenlik incelemesi; bulgular düzeltilir; kişisel bilgi taraması temiz |
 | 8 | README ve ekran görüntüleri | Yalnız çalışan özellikler "var" diye yazılır |
 
-Zaman kalırsa: Robotik sayfası (0.2) ve dört ROS sürümüyle deneme, 20.04 için pencere araştırması.
+0.1 bitince durulmaz, sırayla devam edilir:
+
+1. **0.2:** Robotik sayfası, dört ROS sürümüyle deneme, kara kutuya ROS kaydı
+2. **0.3:** FPS sayfası, oyun raporu, yüzen gösterge, pil dedektifi, isteğe bağlı bildirimler
+3. **0.4:** watt servisi (kodu paralel yazılır; kurulumu root istediğinden gerçek denemesi proje sahibine kalır)
+4. 20.04 için pencere araştırması
+
+Her sürüm bir öncekinin denetimi bitince başlar. Gerçek oyun, robot veya donanım isteyen denemeler "denenmedi" kalır.
 
 Oyun modu, güç profili sorunu çözülmeden pencereye eklenmez.
 
