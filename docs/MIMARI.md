@@ -248,7 +248,8 @@ Sayfa sayısı arttığında menü kalabalıklaşmasın diye gruplanır; olmayan
 
 ### 29. Desteklenen sistemler
 
-Her sistem için ayrı `.deb` çıkar; kullanıcı kendi sürümünü indirir. Kod tek dalda (`main`) durur.
+Hedef tek `.deb`: 22.04'te derlenen paketin 24.04 ve 26.04'te de çalışması beklenir (deneniyor). Çalışmayan
+sistem için ayrı paket çıkar. ROS köprüsü kurulu ROS sürümünü kendisi bulur. Kod tek dalda (`main`) durur.
 Dağıtım başına dal açılmaz: aynı düzeltmeyi her dala ayrı taşımak gerekir ve dallar zamanla birbirinden kopar.
 Farklar derleme ayarında ve küçük uyum katmanlarında tutulur.
 
