@@ -246,6 +246,27 @@ Sayfa sayısı arttığında menü kalabalıklaşmasın diye gruplanır; olmayan
   dört ana değer. Ayrıntı isteyen sayfasına gider.
 - Her sayfada sıra aynıdır: önce sonuç, sonra grafik, en altta ayrıntı.
 
+### 29. Desteklenen sistemler
+
+Her sistem için ayrı `.deb` çıkar; kullanıcı kendi sürümünü indirir. Kod tek dalda (`main`) durur.
+Dağıtım başına dal açılmaz: aynı düzeltmeyi her dala ayrı taşımak gerekir ve dallar zamanla birbirinden kopar.
+Farklar derleme ayarında ve küçük uyum katmanlarında tutulur.
+
+| Ubuntu | ROS | Durum |
+|---|---|---|
+| 22.04 | Humble | Ana hedef |
+| 24.04 | Jazzy | Hedef |
+| 26.04 | Lyrical | Hedef |
+| 20.04 | Noetic (ROS 1) | Sınırlı: aşağıya bak |
+
+- **20.04'te GTK4 ve libadwaita depoda yok**; pencere bu haliyle derlenmez. Üst bar ajanı ve ROS köprüsü GTK
+  istemez. Pencere için ayrı çözüm (GTK4'ü pakete gömme ya da Flatpak) denenmeden söz verilmez.
+- **Noetic ROS 1'dir:** `rospy` ve roscore kullanır, Python 3.8'dir. Aynı JSON sözleşmesini konuşan ayrı köprü gerekir;
+  pencere farkı bilmez. Noetic ve 20.04'ün standart desteği 2025'te bitti.
+- **Konteynerde denenir:** derleme, birim testleri, paket kurma/kaldırma, ROS köprüsü, pencerenin sanal ekranda açılması.
+- **Konteynerde denenemez:** gerçek GNOME üst barı, oturum açılışı, sensörler, NVIDIA. Bunlar için sanal makine veya
+  gerçek bilgisayar gerekir; denenmeyen sistem README'de öyle yazılır.
+
 ## Hedef ölçüler
 
 Tahmindir, 1. aşamanın sonunda ölçülüp kesinleşecek:
