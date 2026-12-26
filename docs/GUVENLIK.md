@@ -60,6 +60,7 @@ gösterilmez, kaydedilmez. Uzak Docker adresi (`DOCKER_HOST`) kullanılmaz.
 - Köprü kullanıcı yetkisiyle, ayrı süreçte çalışır; çökerse ana program etkilenmez.
 - Köprü ağa katıldığı için "internete/ağa çıkmaz" ilkesinin tek istisnasıdır; ayrı paket olmasının nedeni budur.
 - Mesaj içeriği kaydedilmez; yalnız boyut, zaman ve hız tutulur.
+- Noetic: roscore başka makinedeyse `rospy` iki portu ağa açar; köprü bunu kapatamaz, yalnız güvenilen ağda kullanılmalı.
 
 ### Dosyalar
 
