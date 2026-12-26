@@ -7,6 +7,8 @@ pub struct Ayar {
     pub kopru_yolu: Option<PathBuf>,
     /// Köprüye eklenecek ortam değişkenleri, ör. `ROS_DOMAIN_ID`.
     pub ortam: Vec<(String, String)>,
+    /// Köprüye `ROS_DOMAIN_ID` olarak verilir, `ortam`dakinin yerine geçer. `None`: ortam değişmez.
+    pub domain: Option<u32>,
     /// Köprü bu sürede hazır olmazsa takılmış sayılır. Soğuk diskte ROS'un yüklenmesi uzun sürebilir.
     pub baslatma_siniri_ms: u64,
     /// Çalışan köprüden bu sürede geçerli satır gelmezse donmuş sayılır. Köprünün ölçüm aralığından
@@ -33,6 +35,7 @@ impl Default for Ayar {
         Ayar {
             kopru_yolu: None,
             ortam: Vec::new(),
+            domain: None,
             baslatma_siniri_ms: 30_000,
             donma_siniri_ms: 15_000,
             kapanma_bekleme_ms: 1500,

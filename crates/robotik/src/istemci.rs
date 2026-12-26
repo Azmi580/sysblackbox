@@ -360,6 +360,7 @@ impl Yonetici {
     fn surec_ac(&self, yol: &Path) -> std::io::Result<Surec> {
         let mut cocuk = Command::new(yol)
             .envs(self.ayar.ortam.iter().map(|(a, d)| (a, d)))
+            .envs(self.ayar.domain.map(|d| ("ROS_DOMAIN_ID", d.to_string())))
             .current_dir("/")
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
