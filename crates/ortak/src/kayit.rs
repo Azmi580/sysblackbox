@@ -23,6 +23,10 @@ const EN_COK_GPU: usize = 16;
 /// Çekirdek program adını 15 baytla sınırlar; dosyadan gelen daha uzunu kesilir.
 const EN_UZUN_AD: usize = 15;
 const EN_UZUN_GPU_ADI: usize = 64;
+/// Tek kayıtta en çok 8 topic olur; birleşen kayıtlarda ayar değişmiş olabilir.
+const EN_COK_TOPIC: usize = 16;
+const EN_COK_KAYBOLAN: usize = 16;
+const EN_UZUN_ROS_ADI: usize = 256;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Katman {
@@ -66,6 +70,28 @@ impl Serialize for Deger {
             if y.fract() == 0.0 { Sayi::Tam(y as i64) } else { Sayi::Ondalik(y) }
         };
         (yuvarla(self.ort), yuvarla(self.tepe)).serialize(s)
+    }
+}
+
+/// Topic hızının ortalaması ve en düşüğü (yavaşlama tepede değil dipte görünür). Dosyada `[ortalama, en az]`.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Deserialize)]
+#[serde(from = "(f64, f64)")]
+pub struct Hiz {
+    pub ort: f64,
+    pub en_az: f64,
+}
+
+impl From<(f64, f64)> for Hiz {
+    fn from((ort, en_az): (f64, f64)) -> Self {
+        Hiz { ort, en_az }
+    }
+}
+
+/// Saniyede birden seyrek topic'ler için iki ondalık.
+impl Serialize for Hiz {
+    fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        let yuvarla = |d: f64| (d * 100.0).round() / 100.0;
+        (yuvarla(self.ort), yuvarla(self.en_az)).serialize(s)
     }
 }
 
@@ -134,6 +160,56 @@ pub struct Kayit {
     /// Program değerlerinin kapsadığı süre; 0 ise programlara bakılmamıştır.
     #[serde(rename = "prog_s", skip_serializing_if = "sifir")]
     pub program_sure_ms: u64,
+    /// ROS kaydı kapalıysa ya da o sürede köprüden veri gelmediyse `None`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ros: Option<RosKaydi>,
+}
+
+/// Mesaj içeriği, türü ve node'un komut satırı bilerek yok. Adlar ROS ağından gelir, güvenilmez metindir.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct RosKaydi {
+    /// Ayarda seçilen ve bu sürede ölçülebilen topic'ler.
+    #[serde(rename = "t", skip_serializing_if = "Vec::is_empty")]
+    pub topicler: Vec<TopicKaydi>,
+    /// Kaybolduğu bu sürede anlaşılan node'lar, en yenisi sonda.
+    #[serde(rename = "kayip", skip_serializing_if = "Vec::is_empty")]
+    pub kaybolanlar: Vec<KaybolanDugum>,
+    /// Sınır yüzünden listeye girmeyen kaybolmuş node sayısı.
+    #[serde(rename = "kayip_f", skip_serializing_if = "sifir")]
+    pub kaybolan_fazla: u64,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct TopicKaydi {
+    pub ad: String,
+    /// Susan topic'te 0.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub hz: Option<Hiz>,
+    /// Mesajın damgası ile varışı arasındaki süre; damgasız türde yoktur.
+    #[serde(rename = "yas", skip_serializing_if = "Option::is_none")]
+    pub yas_ms: Option<Deger>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct KaybolanDugum {
+    /// Tam ad, ör. `/robot/lidar`.
+    pub ad: String,
+    /// Son görülme anı; kaybın anlaşılmasından birkaç saniye öncedir.
+    #[serde(rename = "z")]
+    pub son_gorulme_ms: u64,
+}
+
+impl RosKaydi {
+    /// Sınırı aşan en eski kayıplar atılır, sayıları tutulur.
+    fn sinirla(&mut self) {
+        self.topicler.truncate(EN_COK_TOPIC);
+        let fazla = self.kaybolanlar.len().saturating_sub(EN_COK_KAYBOLAN);
+        self.kaybolanlar.drain(..fazla);
+        self.kaybolan_fazla = self.kaybolan_fazla.saturating_add(fazla as u64);
+    }
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -228,6 +304,7 @@ impl Kayit {
             gpular: gpular.collect(),
             programlar: Vec::new(),
             program_sure_ms: 0,
+            ros: None,
         }
     }
 
@@ -256,6 +333,13 @@ impl Kayit {
         self.gpular.truncate(EN_COK_GPU);
         for g in &mut self.gpular {
             g.ad = temiz_ad(&g.ad, EN_UZUN_GPU_ADI);
+        }
+        if let Some(r) = &mut self.ros {
+            r.sinirla();
+            let adlar = r.topicler.iter_mut().map(|t| &mut t.ad).chain(r.kaybolanlar.iter_mut().map(|k| &mut k.ad));
+            for ad in adlar {
+                *ad = temiz_ad(ad, EN_UZUN_ROS_ADI);
+            }
         }
         self
     }
@@ -303,6 +387,7 @@ fn sayilari_birlestir(kayitlar: &[Kayit]) -> Option<Kayit> {
         gpular: gpulari_birlestir(kayitlar),
         programlar: programlari_birlestir(kayitlar),
         program_sure_ms: kayitlar.iter().fold(0, |t, k| t.saturating_add(k.program_sure_ms)),
+        ros: roslari_birlestir(kayitlar),
     })
 }
 
@@ -343,6 +428,39 @@ fn gpulari_birlestir(kayitlar: &[Kayit]) -> Vec<GpuKaydi> {
             }
         })
         .collect()
+}
+
+/// Topic'ler ada göre eşlenir; ölçülmediği süre hızını seyreltmez.
+fn roslari_birlestir(kayitlar: &[Kayit]) -> Option<RosKaydi> {
+    let mut toplam: Option<RosKaydi> = None;
+    let mut gorulen: Vec<(&str, Vec<(u64, &TopicKaydi)>)> = Vec::new();
+    for (sure, r) in kayitlar.iter().filter_map(|k| Some((k.sure_ms, k.ros.as_ref()?))) {
+        let t = toplam.get_or_insert_default();
+        t.kaybolanlar.extend_from_slice(&r.kaybolanlar);
+        t.kaybolan_fazla = t.kaybolan_fazla.saturating_add(r.kaybolan_fazla);
+        t.sinirla();
+        for topic in &r.topicler {
+            match gorulen.iter().position(|(ad, _)| *ad == topic.ad) {
+                Some(i) => gorulen[i].1.push((sure, topic)),
+                None if gorulen.len() < EN_COK_TOPIC => gorulen.push((&topic.ad, vec![(sure, topic)])),
+                None => {}
+            }
+        }
+    }
+    let mut toplam = toplam?;
+    toplam.topicler = gorulen
+        .into_iter()
+        .map(|(ad, liste)| {
+            let hz = agirlikli(liste.iter().map(|(s, t)| (*s, t.hz.map(|h| Deger::tek(h.ort)))));
+            let en_az = liste.iter().filter_map(|(_, t)| t.hz).map(|h| h.en_az).fold(f64::MAX, f64::min);
+            TopicKaydi {
+                ad: ad.to_owned(),
+                hz: hz.map(|h| Hiz { ort: h.ort, en_az }),
+                yas_ms: agirlikli(liste.iter().map(|(s, t)| (*s, t.yas_ms))),
+            }
+        })
+        .collect();
+    Some(toplam)
 }
 
 /// Program her taramada listeye girmeyebilir. Listede olmadığı sürede CPU'su 0 sayılır: ortalama
@@ -615,6 +733,54 @@ mod testler {
         assert_eq!((t.ag_indirme_sn, t.fan_devir, t.cpu_guc_w), (k.ag_indirme_sn, k.fan_devir, k.cpu_guc_w));
         assert!(!satir(&eski).contains("ag_"));
         assert_eq!(Kayit::satirdan(&AjanSatiri::default(), 1000).ag_indirme_sn, None);
+    }
+
+    fn ros(hz: f64, en_az: f64, kayip: &[&str]) -> Option<RosKaydi> {
+        let kaybolan = |ad: &&str| KaybolanDugum { ad: ad.to_string(), son_gorulme_ms: 5 };
+        Some(RosKaydi {
+            topicler: vec![TopicKaydi { ad: "/tarama".into(), hz: Some(Hiz { ort: hz, en_az }), yas_ms: None }],
+            kaybolanlar: kayip.iter().map(kaybolan).collect(),
+            kaybolan_fazla: 0,
+        })
+    }
+
+    #[test]
+    fn ros_kaydi_yazilir_birlesir_eski_satir_okunur() {
+        let a = Kayit { ros: ros(20.0, 19.0, &["/lidar"]), ..kayit(10, 10, 1.0) };
+        let s = satir(&a);
+        assert!(s.contains(r#""ros":{"t":[{"ad":"/tarama","hz":[20.0,19.0]}],"kayip":[{"ad":"/lidar","z":5}]}"#), "{s}");
+        assert_eq!(serde_json::from_str::<Kayit>(&s).unwrap(), a);
+        // Önceki sürümün satırı okunur; ROS kaydı kapalıyken satır eskisiyle aynıdır.
+        let eski: Kayit = serde_json::from_str(r#"{"z":2000,"s":1000,"cpu":[1,2],"ram_t":5}"#).unwrap();
+        assert_eq!(eski.ros, None);
+        assert_eq!(satir(&eski), "{\"z\":2000,\"s\":1000,\"cpu\":[1,2],\"ram_t\":5}\n");
+
+        // Süreyle ağırlıklı ortalama, en düşük hız; köprünün kapalı olduğu süre hızı seyreltmez.
+        let b = Kayit { ros: ros(5.0, 4.5, &["/kamera"]), ..kayit(50, 30, 1.0) };
+        let t = birlestir(&[a, kayit(20, 10, 1.0), b]).unwrap().ros.unwrap();
+        assert_eq!(t.topicler[0].hz, Some(Hiz { ort: 8.75, en_az: 4.5 }));
+        assert_eq!(t.kaybolanlar.iter().map(|k| k.ad.as_str()).collect::<Vec<_>>(), ["/lidar", "/kamera"]);
+        assert_eq!(birlestir(&[eski]).unwrap().ros, None);
+    }
+
+    #[test]
+    fn ros_kaydi_sinirli() {
+        let adlar: Vec<String> = (0..40).map(|i| format!("/n{i}")).collect();
+        let kayip: Vec<&str> = adlar.iter().map(String::as_str).collect();
+        let k = Kayit { ros: ros(1.0, 1.0, &kayip), ..kayit(10, 10, 1.0) };
+        for r in [k.clone().temizle().ros.unwrap(), birlestir(std::slice::from_ref(&k)).unwrap().ros.unwrap()] {
+            assert_eq!((r.kaybolanlar.len(), r.kaybolan_fazla), (EN_COK_KAYBOLAN, 24));
+            // En yeniler kalır.
+            assert_eq!(r.kaybolanlar.last().unwrap().ad, "/n39");
+        }
+        let mut kotu = k;
+        let r = kotu.ros.as_mut().unwrap();
+        r.topicler = (0..99).map(|i| TopicKaydi { ad: format!("/\u{1b}[31m{i}{}", "a".repeat(999)), ..Default::default() }).collect();
+        let birlesen = birlestir(std::slice::from_ref(&kotu)).unwrap().ros.unwrap();
+        assert_eq!(birlesen.topicler.len(), EN_COK_TOPIC);
+        let r = kotu.temizle().ros.unwrap();
+        assert_eq!(r.topicler.len(), EN_COK_TOPIC);
+        assert!(r.topicler.iter().all(|t| t.ad.len() == EN_UZUN_ROS_ADI && !t.ad.contains('\u{1b}')));
     }
 
     #[test]
