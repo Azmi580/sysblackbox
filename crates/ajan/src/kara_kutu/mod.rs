@@ -1,0 +1,386 @@
+//! Kara kutu: ölçümleri özetleyip diske yazar. Biçim ve okuma `ortak::kayit` içindedir.
+//!
+//! Her ölçüm önce ayrıntılı kayda (10 sn), ayrıntılı kayıtlar da özete (5 dk) toplanır. Kayıtlar
+//! bellekte birikir, yaklaşık dakikada bir yazılır. Saat değişirse ya da bilgisayar uyuyup
+//! uyanırsa açık kayıtlar kapatılır; hiçbir kayıt boşluğun iki yanını birleştirmez.
+
+mod programlar;
+mod yazici;
+
+use ortak::ayar::KaraKutuAyari;
+use ortak::kayit::{birlestir, kayit_klasoru, Katman, Kayit};
+use ortak::olcum::AjanSatiri;
+use programlar::{ProgramKaynagi, Programlar};
+use std::path::PathBuf;
+use std::time::Duration;
+use yazici::Yazici;
+
+/// Duvar saati ile geçen süre bundan çok ayrılırsa saat değişmiş ya da bilgisayar uyumuştur.
+const SAAT_SAPMASI_MS: u64 = 2000;
+/// Disk doluyken bellekte en çok bu kadar kayıt bekler; eskisi atılır.
+const EN_COK_BEKLEYEN: usize = 400;
+
+pub struct KaraKutu {
+    ayar: KaraKutuAyari,
+    yazici: Yazici,
+    kaynak: Box<dyn ProgramKaynagi>,
+    onceki: Option<An>,
+    /// Henüz ayrıntılı kayda dönmemiş ölçümler.
+    ornekler: Vec<Kayit>,
+    /// Henüz özete dönmemiş ayrıntılı kayıtlar.
+    ayrintilar: Vec<Kayit>,
+    /// Yazılmayı bekleyenler.
+    ayrinti_bekleyen: Vec<Kayit>,
+    ozet_bekleyen: Vec<Kayit>,
+    son_tarama: Duration,
+    son_yazma: Duration,
+    /// Sıçramayı anlamak için önceki kaydın CPU ve RAM yüzdesi.
+    onceki_yuzde: Option<(f64, f64)>,
+    hata_bildirildi: bool,
+}
+
+/// Aynı anın iki saati.
+#[derive(Clone, Copy)]
+struct An {
+    /// Uykuda ilerlemeyen, geri gitmeyen saat.
+    gecen: Duration,
+    duvar_ms: u64,
+}
+
+impl KaraKutu {
+    /// Ayardan kapalıysa ya da kayıt yeri yoksa `None`; o zaman hiçbir şey yazılmaz ve taranmaz.
+    pub fn ac(ayar: &KaraKutuAyari) -> Option<Self> {
+        if !ayar.acik {
+            return None;
+        }
+        let Some(klasor) = kayit_klasoru() else {
+            eprintln!("HOME ve XDG_STATE_HOME yok: kara kutu kapalı");
+            return None;
+        };
+        Some(Self::yeni(ayar, klasor, Box::new(Programlar::yeni())))
+    }
+
+    fn yeni(ayar: &KaraKutuAyari, klasor: PathBuf, kaynak: Box<dyn ProgramKaynagi>) -> Self {
+        KaraKutu {
+            ayar: ayar.clone(),
+            yazici: Yazici::yeni(klasor, ayar),
+            kaynak,
+            onceki: None,
+            ornekler: Vec::new(),
+            ayrintilar: Vec::new(),
+            ayrinti_bekleyen: Vec::new(),
+            ozet_bekleyen: Vec::new(),
+            son_tarama: Duration::ZERO,
+            son_yazma: Duration::ZERO,
+            onceki_yuzde: None,
+            hata_bildirildi: false,
+        }
+    }
+
+    /// `gecen`: ajan başlayalı geçen süre (uyku sayılmaz). Ayrıntılı kayıt tamamlandıysa onu verir.
+    pub fn ekle(&mut self, s: &AjanSatiri, gecen: Duration) -> Option<Kayit> {
+        let simdi = An { gecen, duvar_ms: s.ajan.olcum.zaman_ms };
+        let Some(once) = self.onceki.replace(simdi) else {
+            // İlk ölçümün süresi belli değildir. Program kullanımı da iki tarama arasındaki farktır.
+            self.kaynak.tara();
+            (self.son_tarama, self.son_yazma) = (gecen, gecen);
+            return None;
+        };
+        let sure_ms = gecen.saturating_sub(once.gecen).as_millis() as u64;
+        if simdi.duvar_ms.abs_diff(once.duvar_ms.saturating_add(sure_ms)) > SAAT_SAPMASI_MS {
+            self.ayrintiyi_kapat(None);
+            self.ozeti_kapat();
+            self.onceki_yuzde = None;
+        }
+        self.ornekler.push(Kayit::satirdan(s, sure_ms));
+
+        // Yarım ölçüm payı: aralık tam bölünmese de kayıt en yakın ölçümde kapanır.
+        let mut tamamlanan = None;
+        if toplam_ms(&self.ornekler) + sure_ms / 2 >= self.ayar.ayrinti_araligi_sn * 1000 {
+            self.ayrintiyi_kapat(Some(gecen));
+            tamamlanan = self.ayrintilar.last().cloned();
+        }
+        let yarim_ayrinti = self.ayar.ayrinti_araligi_sn * 500;
+        if toplam_ms(&self.ayrintilar) + yarim_ayrinti >= self.ayar.ozet_araligi_dk * 60_000 {
+            self.ozeti_kapat();
+        }
+        if gecen.saturating_sub(self.son_yazma) >= Duration::from_secs(self.ayar.yazma_araligi_sn) {
+            self.son_yazma = gecen;
+            self.yaz();
+        }
+        tamamlanan
+    }
+
+    /// `tarama_ani` verilirse gerekiyorsa programlara da bakılır.
+    fn ayrintiyi_kapat(&mut self, tarama_ani: Option<Duration>) {
+        let Some(mut k) = birlestir(&self.ornekler) else { return };
+        self.ornekler.clear();
+        if let Some(gecen) = tarama_ani {
+            let gecen_ms = gecen.saturating_sub(self.son_tarama).as_millis() as u64;
+            let yarim_ayrinti = self.ayar.ayrinti_araligi_sn * 500;
+            // Sıçramaya da en çok ayrıntılı kayıt başına bir kez bakılır.
+            if self.sicradi(&k) || gecen_ms + yarim_ayrinti >= self.ayar.program_araligi_sn * 1000 {
+                k.programlar = self.kaynak.tara();
+                k.program_sure_ms = gecen_ms;
+                self.son_tarama = gecen;
+            }
+        }
+        self.ayrintilar.push(k.clone());
+        sinirli_ekle(&mut self.ayrinti_bekleyen, k);
+    }
+
+    fn sicradi(&mut self, k: &Kayit) -> bool {
+        let ram = k.ram.map_or(0.0, |r| r.ort * 100.0 / k.ram_toplam.max(1) as f64);
+        let yeni = (k.cpu.map_or(0.0, |c| c.ort), ram);
+        let eski = self.onceki_yuzde.replace(yeni);
+        eski.is_some_and(|e| {
+            yeni.0 - e.0 >= self.ayar.cpu_sicrama_yuzde as f64 || yeni.1 - e.1 >= self.ayar.ram_sicrama_yuzde as f64
+        })
+    }
+
+    fn ozeti_kapat(&mut self) {
+        if let Some(o) = birlestir(&self.ayrintilar) {
+            self.ayrintilar.clear();
+            sinirli_ekle(&mut self.ozet_bekleyen, o);
+        }
+    }
+
+    fn yaz(&mut self) {
+        // Kullanıcı kaydı sildiyse bellekte bekleyen eski kayıtlar da atılır.
+        if self.yazici.silinmis() {
+            self.yazici.unut();
+            for liste in
+                [&mut self.ornekler, &mut self.ayrintilar, &mut self.ayrinti_bekleyen, &mut self.ozet_bekleyen]
+            {
+                liste.clear();
+            }
+            return;
+        }
+        let duvar_ms = self.onceki.map_or(0, |a| a.duvar_ms);
+        for (katman, liste) in
+            [(Katman::Ayrinti, &mut self.ayrinti_bekleyen), (Katman::Ozet, &mut self.ozet_bekleyen)]
+        {
+            if liste.is_empty() {
+                continue;
+            }
+            match self.yazici.ekle(katman, liste, duvar_ms) {
+                Ok(()) => {
+                    liste.clear();
+                    self.hata_bildirildi = false;
+                }
+                // Kayıtlar bellekte kalır, sonraki yazmada yeniden denenir.
+                Err(h) if !self.hata_bildirildi => {
+                    eprintln!("kara kutu yazılamadı, yeniden denenecek: {h}");
+                    self.hata_bildirildi = true;
+                }
+                Err(_) => {}
+            }
+        }
+    }
+}
+
+impl Drop for KaraKutu {
+    fn drop(&mut self) {
+        self.ayrintiyi_kapat(None);
+        self.ozeti_kapat();
+        self.yaz();
+    }
+}
+
+fn toplam_ms(kayitlar: &[Kayit]) -> u64 {
+    kayitlar.iter().map(|k| k.sure_ms).sum()
+}
+
+fn sinirli_ekle(liste: &mut Vec<Kayit>, k: Kayit) {
+    if liste.len() >= EN_COK_BEKLEYEN {
+        liste.remove(0);
+    }
+    liste.push(k);
+}
+
+#[cfg(test)]
+mod testler {
+    use super::*;
+    use crate::gecici::GeciciKlasor;
+    use ortak::ayar::Ayar;
+    use ortak::kayit::{oku, sil, Deger, Program};
+    use ortak::olcum::{AjanOlcumu, Cekirdek, Cpu, Olcum};
+    use std::cell::Cell;
+    use std::path::Path;
+    use std::rc::Rc;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    struct SahteKaynak(Rc<Cell<u32>>);
+
+    impl ProgramKaynagi for SahteKaynak {
+        fn tara(&mut self) -> Vec<Program> {
+            self.0.set(self.0.get() + 1);
+            vec![Program { ad: "sahte".into(), cpu: Deger::tek(f64::from(self.0.get())), ..Default::default() }]
+        }
+    }
+
+    /// Duvar saati ile geçen süreyi ayrı ayrı ilerleten deneme düzeneği.
+    struct Deneme {
+        kutu: Option<KaraKutu>,
+        tarama: Rc<Cell<u32>>,
+        klasor: PathBuf,
+        gecen: u64,
+        duvar: u64,
+        /// `ekle` çağrılarının verdiği kayıtlar.
+        tamamlanan: Vec<Kayit>,
+    }
+
+    impl Deneme {
+        fn yeni(g: &GeciciKlasor) -> Self {
+            let klasor = g.yol().join("durum/sistem-paneli");
+            let tarama = Rc::new(Cell::new(0));
+            let ayar = Ayar::metinden("").kara_kutu;
+            let kutu = KaraKutu::yeni(&ayar, klasor.clone(), Box::new(SahteKaynak(tarama.clone())));
+            // Dosyaların yazılış zamanı gerçek saatten gelir; deneme de şimdiden başlar.
+            let duvar = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs();
+            Deneme { kutu: Some(kutu), tarama, klasor, gecen: 0, duvar, tamamlanan: Vec::new() }
+        }
+
+        fn ilerle(&mut self, sn: u64, cpu: f32) {
+            for _ in 0..sn {
+                let cpu = Cpu { kullanim_yuzde: cpu, cekirdekler: vec![Cekirdek::default()], ..Default::default() };
+                let olcum = Olcum { zaman_ms: self.duvar * 1000, cpu, ..Default::default() };
+                let ajan = AjanOlcumu { olcum, ..Default::default() };
+                let s = AjanSatiri { ajan, ..Default::default() };
+                self.tamamlanan.extend(self.kutu.as_mut().unwrap().ekle(&s, Duration::from_secs(self.gecen)));
+                self.gecen += 1;
+                self.duvar += 1;
+            }
+        }
+
+        fn oku(&self, katman: Katman) -> Vec<Kayit> {
+            oku(&self.klasor, katman, 0, u64::MAX)
+        }
+    }
+
+    fn dosya_sayisi(klasor: &Path) -> usize {
+        std::fs::read_dir(klasor).map_or(0, |d| d.count())
+    }
+
+    #[test]
+    fn on_saniyelik_kayit_dakikada_bir_yazilir() {
+        let g = GeciciKlasor::yeni();
+        let mut d = Deneme::yeni(&g);
+        d.ilerle(60, 10.0);
+        assert_eq!(dosya_sayisi(&d.klasor), 0);
+        d.ilerle(1, 10.0);
+        let k = d.oku(Katman::Ayrinti);
+        assert_eq!(k.len(), 6);
+        assert!(k.iter().all(|k| k.sure_ms == 10_000 && k.cpu == Some(Deger::tek(10.0))));
+        assert!(k.windows(2).all(|c| c[1].baslangic_ms() == c[0].zaman_ms));
+        // Bildirimler diske yazılan kayıtların aynısını görür.
+        assert_eq!(d.tamamlanan, k);
+        assert!(d.oku(Katman::Ozet).is_empty());
+    }
+
+    #[test]
+    fn ozet_bes_dakikada_bir_ve_kapanista_yazilir() {
+        let g = GeciciKlasor::yeni();
+        let mut d = Deneme::yeni(&g);
+        d.ilerle(301, 10.0);
+        d.ilerle(35, 60.0);
+        d.kutu = None;
+        let o = d.oku(Katman::Ozet);
+        assert_eq!(o.iter().map(|k| k.sure_ms).collect::<Vec<_>>(), [300_000, 35_000]);
+        assert_eq!(o[1].cpu, Some(Deger::tek(60.0)));
+        // Yarım kalan son ayrıntılı kayıt da kaybolmaz.
+        let a = d.oku(Katman::Ayrinti);
+        assert_eq!((a.len(), a.last().unwrap().sure_ms), (34, 5000));
+    }
+
+    #[test]
+    fn programlara_seyrek_ve_sicramada_bakilir() {
+        let g = GeciciKlasor::yeni();
+        let mut d = Deneme::yeni(&g);
+        // Başlangıç taraması ve 30, 60, 90. saniyeler.
+        d.ilerle(91, 10.0);
+        assert_eq!(d.tarama.get(), 4);
+        // Sıçrama hemen taranır, yüksek kalan kullanım yeniden taratmaz.
+        d.ilerle(10, 60.0);
+        assert_eq!(d.tarama.get(), 5);
+        d.ilerle(20, 60.0);
+        assert_eq!(d.tarama.get(), 5);
+        d.ilerle(10, 60.0);
+        assert_eq!(d.tarama.get(), 6);
+        d.kutu = None;
+        let sureler: Vec<u64> = d.oku(Katman::Ayrinti).iter().map(|k| k.program_sure_ms).filter(|s| *s > 0).collect();
+        assert_eq!(sureler, [30_000, 30_000, 30_000, 10_000, 30_000]);
+    }
+
+    #[test]
+    fn uyku_kayitlari_boler_ve_sureye_girmez() {
+        let g = GeciciKlasor::yeni();
+        let mut d = Deneme::yeni(&g);
+        d.ilerle(16, 10.0);
+        d.duvar += 3600;
+        d.ilerle(10, 10.0);
+        d.kutu = None;
+        let k = d.oku(Katman::Ayrinti);
+        assert_eq!(k.iter().map(|k| k.sure_ms / 1000).collect::<Vec<_>>(), [10, 5, 10]);
+        assert_eq!(k[2].baslangic_ms() - k[1].zaman_ms, 3_600_000);
+        assert_eq!(d.oku(Katman::Ozet).len(), 2);
+    }
+
+    #[test]
+    fn saat_geri_alininca_kayit_surer() {
+        let g = GeciciKlasor::yeni();
+        let mut d = Deneme::yeni(&g);
+        d.ilerle(61, 10.0);
+        d.duvar -= 7200;
+        d.ilerle(60, 20.0);
+        d.kutu = None;
+        let k = d.oku(Katman::Ayrinti);
+        assert_eq!(k.len(), 12);
+        assert!(k.windows(2).all(|c| c[0].zaman_ms < c[1].zaman_ms));
+        // Eski saatli kayıtlar önce gelir; ikisi aynı kayıtta karışmaz.
+        assert_eq!(k.iter().map(|k| k.cpu.unwrap().ort).collect::<Vec<_>>(), [vec![20.0; 6], vec![10.0; 6]].concat());
+        // Küçük düzeltme (NTP) kaydı bölmez.
+        let g = GeciciKlasor::yeni();
+        let mut d = Deneme::yeni(&g);
+        d.ilerle(5, 10.0);
+        d.duvar -= 1;
+        d.ilerle(6, 10.0);
+        d.kutu = None;
+        assert_eq!(d.oku(Katman::Ayrinti).len(), 1);
+    }
+
+    #[test]
+    fn silinen_kayit_geri_gelmez_yeni_dosyayla_surer() {
+        let g = GeciciKlasor::yeni();
+        let mut d = Deneme::yeni(&g);
+        d.ilerle(100, 10.0);
+        assert_eq!(sil(&d.klasor).unwrap(), 1);
+        d.ilerle(200, 50.0);
+        d.kutu = None;
+        let k = d.oku(Katman::Ayrinti);
+        assert!(!k.is_empty() && k.iter().all(|k| k.cpu == Some(Deger::tek(50.0))));
+        assert_eq!(d.oku(Katman::Ozet).len(), 1);
+    }
+
+    #[test]
+    fn yazilamayan_kayit_bellekte_bekler() {
+        let g = GeciciKlasor::yeni();
+        let mut d = Deneme::yeni(&g);
+        // Klasörün yerinde dosya var.
+        std::fs::create_dir(g.yol().join("durum")).unwrap();
+        std::fs::write(&d.klasor, "").unwrap();
+        d.ilerle(61, 10.0);
+        assert!(d.kutu.as_ref().unwrap().hata_bildirildi);
+        std::fs::remove_file(&d.klasor).unwrap();
+        d.ilerle(60, 10.0);
+        assert_eq!(d.oku(Katman::Ayrinti).len(), 12);
+        let mut liste = Vec::new();
+        (0..EN_COK_BEKLEYEN as u64 + 3).for_each(|i| sinirli_ekle(&mut liste, Kayit { zaman_ms: i, ..Default::default() }));
+        assert_eq!((liste.len(), liste[0].zaman_ms), (EN_COK_BEKLEYEN, 3));
+    }
+
+    #[test]
+    fn kapaliyken_acilmaz() {
+        assert!(KaraKutu::ac(&Ayar::metinden("kara_kutu: {acik: false}").kara_kutu).is_none());
+    }
+}
