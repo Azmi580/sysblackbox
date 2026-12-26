@@ -238,7 +238,7 @@ Sayfa sayısı arttığında menü kalabalıklaşmasın diye gruplanır; olmayan
 | Grup | Sayfalar |
 |---|---|
 | Genel | Özet (açılış sayfası), Geçmiş |
-| Donanım | İşlemci, Ekran kartı, Bellek, Disk, Pil |
+| Donanım | İşlemci, Ekran kartı, Bellek, Disk, Ağ, Pil |
 | Programlar | İşlemler, Başlangıç, Konteynerler |
 | Özel | Robotik, Oyun |
 
@@ -268,6 +268,13 @@ Farklar derleme ayarında ve küçük uyum katmanlarında tutulur.
 - **Konteynerde denenemez:** gerçek GNOME üst barı, oturum açılışı, sensörler, NVIDIA. Bunlar için sanal makine veya
   gerçek bilgisayar gerekir; denenmeyen sistem README'de öyle yazılır.
 
+### 30. Ağ ve fan
+
+- **Ağ:** indirme/yükleme hızı ve grafiği, arayüz başına (`/proc/net/dev`). IP adresi, Wi-Fi adı ve bağlantı
+  listesi okunmaz. Program başına ağ kullanımı root istediğinden kapsam dışı.
+- **Fan:** sistem `hwmon` üzerinden fan sensörü veriyorsa İşlemci sayfasında gösterilir; vermiyorsa alan gizlenir.
+  Laptop modeline özel sürücü kurulmaz veya önerilmez.
+
 ## Hedef ölçüler
 
 Tahmindir, 1. aşamanın sonunda ölçülüp kesinleşecek:
@@ -282,7 +289,7 @@ Tahmindir, 1. aşamanın sonunda ölçülüp kesinleşecek:
 3. **Temel:** sayfa arayüzü ve gruplu menü, işlem taramayı `ortak`a taşıma, sözleşme sürümü, dil tablosu;
    özellikler çoğalmadan önce yapılır
 4. **Kara kutu**, **"Neden yavaşladı?"**, Özet sayfası, işlemci bekleme gecikmesi, iki zamanı karşılaştırma
-5. **Küçük eklemeler:** konteyner sayfası, disk sağlığı, pil yıpranması, sistem raporu, oyun modu
+5. **Küçük eklemeler:** ağ ve fan, konteyner sayfası, disk sağlığı, pil yıpranması, sistem raporu, oyun modu
 6. **İlk yayın (0.1):** `sudo apt install ./sistem-paneli.deb` ile kurulan tek paket, README, lisans, public repo
 7. **Robotik (0.2):** ROS 2 köprüsü, node ve topic sayfası, mesaj yaşı, kara kutuya ROS kaydı
 8. **Oyun:** FPS grafiği, oyun raporu, yüzen gösterge, pil dedektifi, isteğe bağlı bildirimler

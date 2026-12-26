@@ -17,7 +17,7 @@ Kararların nedeni [MIMARI.md](MIMARI.md), kurallar [GUVENLIK.md](GUVENLIK.md) i
 | 2 | Özet sayfası | İki dilde, normal/sorunlu/veri yok durumlarında ekran görüntüsü düzgün |
 | 3 | Adların `sysblackbox` olması, ilk kod commit'i | Eski ad kaynakta kalmaz; ajan pencereyi açar; bütün testler geçer |
 | 4 | Geçmiş ve iki zamanı karşılaştırma | Gerçek kayıt dosyasıyla açılır; boş ve bozuk kayıtta çökmez |
-| 5 | Konteyner, disk sağlığı, pil, sistem raporu sayfaları | Konteyner gerçek Podman ile; raporda kişisel bilgi çıkmaz |
+| 5 | Ağ, fan, konteyner, disk sağlığı, pil, sistem raporu sayfaları | Konteyner gerçek Podman ile; raporda kişisel bilgi çıkmaz |
 | 6 | Tek `.deb` | Temiz 22.04, 24.04, 26.04 konteynerinde kurulur, açılır, iz bırakmadan kalkar |
 | 7 | Son denetim | Farklı modelle kod ve güvenlik incelemesi; bulgular düzeltilir; kişisel bilgi taraması temiz |
 | 8 | README ve ekran görüntüleri | Yalnız çalışan özellikler "var" diye yazılır |
