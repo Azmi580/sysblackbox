@@ -1,0 +1,152 @@
+#!/usr/bin/env bash
+# sysblackbox_<sürüm>_amd64.deb üretir. Root gerekmez, hiçbir şey kurmaz, ağa yalnız cargo çıkar
+# (eksik bağımlılıkları indirmek için; --ikililer ile cargo hiç çalışmaz).
+#
+#   paketleme/deb-olustur.sh                      release derler ve paketler
+#   paketleme/deb-olustur.sh --ikililer KLASÖR    hazır ikilileri paketler (yalnız deneme için)
+#   paketleme/deb-olustur.sh --cikti KLASÖR       paketin yazılacağı yer (varsayılan: target/paket)
+set -euo pipefail
+umask 022
+export LC_ALL=C.UTF-8
+
+PAKET=sysblackbox
+IKILILER=(sysblackbox sysblackbox-agent)
+declare -A KAYNAK_ADI=()
+# GEÇİCİ: ikililerin kaynaktaki adları değişince yalnız alttaki satır silinir.
+KAYNAK_ADI=([sysblackbox]=sistem-paneli [sysblackbox-agent]=sistem-paneli-ajan)
+
+BAKIMCI='Azmi580 <247123023+Azmi580@users.noreply.github.com>'
+SITE=https://github.com/Azmi580/sysblackbox
+MIMARI=amd64
+
+hata() { echo "HATA: $*" >&2; exit 1; }
+uyari() { echo "UYARI: $*" >&2; }
+
+BURASI=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+KOK=$(dirname "$BURASI")
+SABLON=$BURASI/sablon
+CIKTI=$KOK/target/paket
+HAZIR=
+
+while (($#)); do
+    case $1 in
+        --ikililer | --cikti)
+            [[ -n ${2:-} ]] || hata "$1 bir klasör ister"
+            if [[ $1 == --ikililer ]]; then HAZIR=$2; else CIKTI=$2; fi
+            shift 2 ;;
+        -h | --help) sed -n '2,8s/^# \{0,1\}//p' "${BASH_SOURCE[0]}"; exit 0 ;;
+        *) hata "bilinmeyen seçenek: $1" ;;
+    esac
+done
+
+for a in dpkg-deb dpkg-shlibdeps strip gzip; do
+    command -v "$a" >/dev/null || hata "$a yok (sudo apt install dpkg-dev binutils)"
+done
+[[ $(dpkg --print-architecture) == "$MIMARI" ]] || hata "yalnız $MIMARI destekleniyor"
+
+SURUM=$(awk -F'"' '/^\[/{b=$0} b=="[workspace.package]" && /^version[ =]/{print $2; exit}' "$KOK/Cargo.toml")
+[[ $SURUM =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || hata "Cargo.toml içinde sürüm okunamadı: '$SURUM'"
+
+# Masaüstü dosyasının adı uygulama kimliğiyle aynı olmalı; yoksa GNOME pencereyi simgeyle eşleştirmez.
+KIMLIK=$(sed -n 's/^const UYGULAMA_KIMLIGI: &str = "\([A-Za-z0-9._-]*\)";$/\1/p' "$KOK/crates/pencere/src/main.rs")
+[[ -n $KIMLIK ]] || hata "uygulama kimliği crates/pencere/src/main.rs içinde bulunamadı"
+
+# Aynı commit aynı paketi üretsin: zaman bilgisi son commit'ten gelir.
+if [[ -z ${SOURCE_DATE_EPOCH:-} ]]; then
+    SOURCE_DATE_EPOCH=$(git -C "$KOK" log -1 --format=%ct 2>/dev/null || date +%s)
+fi
+export SOURCE_DATE_EPOCH
+
+if [[ -n $HAZIR ]]; then
+    [[ -d $HAZIR ]] || hata "klasör yok: $HAZIR"
+    IKILI_KLASORU=$(cd "$HAZIR" && pwd)
+else
+    # Ubuntu 22.04'te cargo-1.91 buraya kurulur; rustc de aynı yerden bulunmalı.
+    [[ -d /usr/lib/rust-1.91/bin ]] && PATH=/usr/lib/rust-1.91/bin:$PATH
+    command -v cargo >/dev/null || hata "cargo yok (sudo apt install cargo-1.91)"
+    # Derleyenin klasör adları ikiliye gömülmesin. Ayraç 0x1f: yollarda boşluk olabilir.
+    export CARGO_ENCODED_RUSTFLAGS="--remap-path-prefix=${CARGO_HOME:-$HOME/.cargo}=/cargo"$'\x1f'"--remap-path-prefix=$KOK=/sysblackbox"
+    # Ayrı klasör: farklı bayraklar gündelik derlemenin önbelleğini bozmasın.
+    export CARGO_TARGET_DIR=$KOK/target/paket/derleme
+    (cd "$KOK" && cargo build --release --locked)
+    IKILI_KLASORU=$CARGO_TARGET_DIR/release
+fi
+
+GECICI=$(mktemp -d)
+trap 'rm -rf "$GECICI"' EXIT
+AGAC=$GECICI/agac
+BELGE=$AGAC/usr/share/doc/$PAKET
+mkdir -p "$AGAC/DEBIAN" "$GECICI/debian"
+chmod 755 "$AGAC"
+
+doldur() { # şablon hedef
+    mkdir -p "$(dirname "$2")"
+    sed -e "s|@SURUM@|$SURUM|g" -e "s|@KIMLIK@|$KIMLIK|g" -e "s|@SITE@|$SITE|g" -e "s|@BAKIMCI@|$BAKIMCI|g" \
+        -e "s|@TARIH@|$(date -u -d "@$SOURCE_DATE_EPOCH" +%F)|g" \
+        -e "s|@TARIH_RFC@|$(date -u -R -d "@$SOURCE_DATE_EPOCH")|g" "$SABLON/$1" >"$2"
+    chmod 644 "$2"
+}
+
+# İkililer
+for ad in "${IKILILER[@]}"; do
+    kaynak=$IKILI_KLASORU/${KAYNAK_ADI[$ad]:-$ad}
+    [[ -f $kaynak ]] || hata "ikili yok: $kaynak"
+    [[ ${kaynak##*/} == "$ad" ]] ||
+        uyari "${kaynak##*/} geçici olarak $ad adıyla paketlendi; program eski adı aradığı için bu paket yayınlanmaz"
+    install -D -m 755 "$kaynak" "$AGAC/usr/bin/$ad"
+    strip --strip-unneeded --remove-section=.comment "$AGAC/usr/bin/$ad"
+done
+grep -qaF "$KIMLIK" "$AGAC/usr/bin/sysblackbox" || hata "ikilinin uygulama kimliği kaynaktakinden farklı ($KIMLIK)"
+if grep -qaF "${HOME%/}/" "$AGAC"/usr/bin/*; then
+    ileti="ikililerde derleyenin ev klasörü yazıyor; bu paket yayınlanmaz"
+    if [[ -n $HAZIR ]]; then uyari "$ileti"; else hata "$ileti"; fi
+fi
+
+# Masaüstü dosyaları
+doldur sysblackbox.desktop "$AGAC/usr/share/applications/$KIMLIK.desktop"
+doldur metainfo.xml "$AGAC/usr/share/metainfo/$KIMLIK.metainfo.xml"
+SIMGELER=$AGAC/usr/share/icons/hicolor
+install -D -m 644 "$BURASI/simge/sysblackbox.svg" "$SIMGELER/scalable/apps/sysblackbox.svg"
+install -D -m 644 "$BURASI/simge/sysblackbox-symbolic.svg" "$SIMGELER/symbolic/apps/sysblackbox-symbolic.svg"
+
+# Belgeler
+for ad in "${IKILILER[@]}"; do
+    doldur "$ad.1" "$AGAC/usr/share/man/man1/$ad.1"
+    gzip -9n "$AGAC/usr/share/man/man1/$ad.1"
+done
+doldur copyright "$BELGE/copyright"
+doldur changelog "$BELGE/changelog"
+gzip -9n "$BELGE/changelog"
+install -m 644 "$KOK/README.md" "$KOK/README.tr.md" "$BELGE/"
+install -D -m 644 "$KOK/config/varsayilan.yaml" "$BELGE/examples/varsayilan.yaml"
+
+# Bağımlılıklar ikililerden hesaplanır. dpkg-shlibdeps bir debian/control dosyası görmek ister.
+printf 'Source: %s\n\nPackage: %s\nArchitecture: %s\n' "$PAKET" "$PAKET" "$MIMARI" >"$GECICI/debian/control"
+BAGIMLILIK=$(cd "$GECICI" && dpkg-shlibdeps -O "${IKILILER[@]/#/-eagac/usr/bin/}" | sed -n 's/^shlibs:Depends=//p')
+[[ -n $BAGIMLILIK ]] || hata "bağımlılıklar hesaplanamadı"
+
+# Kurulum betiği (postinst vb.) bilerek yok: simge, menü ve man önbelleklerini sistemin tetikleyicileri yeniler.
+(cd "$AGAC" && find usr -type f -print0 | sort -z | xargs -0 md5sum) >"$AGAC/DEBIAN/md5sums"
+cat >"$AGAC/DEBIAN/control" <<SON
+Package: $PAKET
+Version: $SURUM
+Architecture: $MIMARI
+Maintainer: $BAKIMCI
+Installed-Size: $(du -k -s --apparent-size "$AGAC/usr" | cut -f1)
+Depends: $BAGIMLILIK
+Recommends: gnome-shell-extension-appindicator
+Section: utils
+Priority: optional
+Homepage: $SITE
+$(cat "$SABLON/aciklama")
+SON
+chmod 644 "$AGAC"/DEBIAN/*
+
+mkdir -p "$CIKTI"
+CIKTI=$(cd "$CIKTI" && pwd)
+DEB=$CIKTI/${PAKET}_${SURUM}_$MIMARI.deb
+dpkg-deb --root-owner-group -Zxz --build "$AGAC" "$DEB"
+(cd "$CIKTI" && sha256sum "${DEB##*/}" | tee "${DEB##*/}.sha256")
+
+"$BURASI/denetle.sh" "$DEB"
+echo "Paket: $DEB"
