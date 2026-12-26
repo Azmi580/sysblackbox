@@ -1,0 +1,394 @@
+//! Görünüm tercihi (tema, grafik paleti, dil) yönetimi ve başlık çubuğu menüsü.
+
+use std::cell::Cell;
+use std::fs::{self, File, OpenOptions};
+use std::io::{self, Read, Write};
+use std::path::{Path, PathBuf};
+use std::rc::Rc;
+use std::sync::atomic::{AtomicU64, Ordering};
+
+use adw::prelude::*;
+
+use ortak::gorunum::{gorunum_yolu, Gorunum, Palet, Tema};
+use ortak::metin::{doldur, metin, Dil, DilSecimi, Metin};
+
+use crate::renk::RenkPaleti;
+
+const EN_BUYUK_DIL_DOSYASI: u64 = 1024;
+static DIL_GECICI_SAYAC: AtomicU64 = AtomicU64::new(0);
+
+/// Kayıtlı görünüm tercihini yükler; dosya yoksa veya okunamazsa varsayılan döner.
+pub fn yukle() -> Gorunum {
+    gorunum_yolu()
+        .map(|yol| Gorunum::oku(&yol))
+        .unwrap_or_default()
+}
+
+/// Görünüm tercihini diske yazar.
+pub fn kaydet(gorunum: Gorunum, m: &'static Metin) -> Result<(), String> {
+    let yol = gorunum_yolu().ok_or_else(|| m.hata_gorunum_yolu.to_owned())?;
+    gorunum
+        .yaz(&yol)
+        .map_err(|e| doldur(m.hata_gorunum_yaz, &[("hata", &e.to_string())]))
+}
+
+/// `gorunum_yolu()` ile aynı klasörde `dil.yaml` yolunu döndürür.
+pub fn dil_yolu() -> Option<PathBuf> {
+    Some(gorunum_yolu()?.with_file_name("dil.yaml"))
+}
+
+/// `dil.yaml` dosyasından dil tercihini sınırlı boyda okur; yoksa/bozuksa `Sistem`.
+pub fn dil_oku(yol: &Path) -> DilSecimi {
+    let Ok(meta) = fs::metadata(yol) else {
+        return DilSecimi::Sistem;
+    };
+    if !meta.is_file() {
+        return DilSecimi::Sistem;
+    }
+    let Ok(dosya) = File::open(yol) else {
+        return DilSecimi::Sistem;
+    };
+    let mut metin_icerik = String::new();
+    if dosya
+        .take(EN_BUYUK_DIL_DOSYASI + 1)
+        .read_to_string(&mut metin_icerik)
+        .is_err()
+        || metin_icerik.len() as u64 > EN_BUYUK_DIL_DOSYASI
+    {
+        return DilSecimi::Sistem;
+    }
+    for satir in metin_icerik.lines() {
+        let kirpilmis = satir.trim();
+        if kirpilmis.is_empty() || kirpilmis.starts_with('#') {
+            continue;
+        }
+        if let Some((anahtar, deger)) = kirpilmis.split_once(':') {
+            if anahtar.trim() == "dil" {
+                let deger = deger.trim().trim_matches('"').trim_matches('\'');
+                return DilSecimi::anahtardan(deger).unwrap_or(DilSecimi::Sistem);
+            }
+        }
+    }
+    DilSecimi::Sistem
+}
+
+/// `dil.yaml` dosyasını aynı klasörde geçici dosya + fsync + rename ile atomik yazar.
+pub fn dil_yaz(yol: &Path, secim: DilSecimi) -> io::Result<()> {
+    let Some(klasor) = yol.parent() else {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "missing parent directory",
+        ));
+    };
+    fs::create_dir_all(klasor)?;
+
+    let pid = std::process::id();
+    let mut gecici_yol = None;
+    let mut dosya = None;
+    for _ in 0..32 {
+        let sira = DIL_GECICI_SAYAC.fetch_add(1, Ordering::Relaxed);
+        let aday = klasor.join(format!(".dil.yaml.{pid}.{sira}.tmp"));
+        match OpenOptions::new().write(true).create_new(true).open(&aday) {
+            Ok(f) => {
+                gecici_yol = Some(aday);
+                dosya = Some(f);
+                break;
+            }
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => continue,
+            Err(e) => return Err(e),
+        }
+    }
+
+    let (mut gecici_dosya, gecici) = match (dosya, gecici_yol) {
+        (Some(f), Some(p)) => (f, p),
+        _ => {
+            return Err(io::Error::new(
+                io::ErrorKind::AlreadyExists,
+                "could not create temp file",
+            ))
+        }
+    };
+
+    let icerik = format!("dil: {}\n", secim.anahtar());
+    let sonuc = (|| -> io::Result<()> {
+        gecici_dosya.write_all(icerik.as_bytes())?;
+        gecici_dosya.sync_all()?;
+        drop(gecici_dosya);
+        fs::rename(&gecici, yol)?;
+        Ok(())
+    })();
+
+    if sonuc.is_err() {
+        let _ = fs::remove_file(&gecici);
+    }
+    sonuc
+}
+
+/// Kullanıcının kayıtlı dil tercihini yükler.
+pub fn dil_yukle() -> DilSecimi {
+    dil_yolu().map(|y| dil_oku(&y)).unwrap_or(DilSecimi::Sistem)
+}
+
+/// Dil tercihini diske yazar.
+pub fn dil_kaydet(secim: DilSecimi, m: &'static Metin) -> Result<(), String> {
+    let yol = dil_yolu().ok_or_else(|| m.hata_dil_yolu.to_owned())?;
+    dil_yaz(&yol, secim).map_err(|e| doldur(m.hata_dil_yaz, &[("hata", &e.to_string())]))
+}
+
+/// Tema tercihini libadwaita `StyleManager`'a uygular.
+pub fn tema_uygula(tema: Tema) {
+    let renk_semasi = match tema {
+        Tema::Sistem => adw::ColorScheme::Default,
+        Tema::Acik => adw::ColorScheme::ForceLight,
+        Tema::Koyu => adw::ColorScheme::ForceDark,
+    };
+    adw::StyleManager::default().set_color_scheme(renk_semasi);
+}
+
+/// Başlık çubuğundaki görünüm menüsü düğmesini oluşturur (Tema, Palet ve Dil).
+pub fn menu_dugmesi_kur(
+    baslangic: Gorunum,
+    baslangic_dil: DilSecimi,
+    etkin_dil: Dil,
+    koyu: Rc<Cell<bool>>,
+    degisti: Rc<dyn Fn(Gorunum)>,
+    bildir: Rc<dyn Fn(&str)>,
+) -> gtk::MenuButton {
+    let m = metin(etkin_dil);
+    let secili = Rc::new(Cell::new(baslangic));
+    let secili_dil = Rc::new(Cell::new(baslangic_dil));
+
+    let icerik = gtk::Box::new(gtk::Orientation::Vertical, 10);
+    icerik.set_margin_top(12);
+    icerik.set_margin_bottom(12);
+    icerik.set_margin_start(12);
+    icerik.set_margin_end(12);
+    icerik.set_width_request(240);
+
+    // --- Tema bölümü ---
+    let tema_baslik = gtk::Label::new(None);
+    tema_baslik.set_text(m.menu_tema);
+    tema_baslik.set_xalign(0.0);
+    tema_baslik.add_css_class("kart-baslik");
+    icerik.append(&tema_baslik);
+
+    let tema_kutu = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+    tema_kutu.add_css_class("linked");
+    tema_kutu.set_homogeneous(true);
+
+    let temalar = [
+        (Tema::Sistem, m.tema_sistem),
+        (Tema::Acik, m.tema_acik),
+        (Tema::Koyu, m.tema_koyu),
+    ];
+    let mut ilk_tema_dugme: Option<gtk::ToggleButton> = None;
+    for (tema, ad) in temalar {
+        let dugme = gtk::ToggleButton::with_label(ad);
+        if let Some(ref grup) = ilk_tema_dugme {
+            dugme.set_group(Some(grup));
+        } else {
+            ilk_tema_dugme = Some(dugme.clone());
+        }
+        dugme.set_active(baslangic.tema == tema);
+
+        let secili_k = secili.clone();
+        let degisti_k = degisti.clone();
+        let bildir_k = bildir.clone();
+        dugme.connect_toggled(move |d| {
+            if !d.is_active() {
+                return;
+            }
+            let mut g = secili_k.get();
+            if g.tema == tema {
+                return;
+            }
+            g.tema = tema;
+            secili_k.set(g);
+            tema_uygula(tema);
+            degisti_k(g);
+            if let Err(hata) = kaydet(g, m) {
+                bildir_k(&hata);
+            }
+        });
+        tema_kutu.append(&dugme);
+    }
+    icerik.append(&tema_kutu);
+
+    icerik.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
+
+    // --- Grafik paleti bölümü ---
+    let palet_baslik = gtk::Label::new(None);
+    palet_baslik.set_text(m.menu_palet);
+    palet_baslik.set_xalign(0.0);
+    palet_baslik.add_css_class("kart-baslik");
+    icerik.append(&palet_baslik);
+
+    let paletler = [
+        (Palet::Ubuntu, m.palet_ubuntu),
+        (Palet::Okyanus, m.palet_okyanus),
+        (Palet::Orman, m.palet_orman),
+        (Palet::Neon, m.palet_neon),
+        (Palet::RenkKoru, m.palet_renk_koru),
+    ];
+    let palet_kutu = gtk::Box::new(gtk::Orientation::Vertical, 4);
+    let mut ilk_palet_dugme: Option<gtk::CheckButton> = None;
+    let mut ornek_alanlari: Vec<gtk::DrawingArea> = Vec::new();
+
+    for (palet, ad) in paletler {
+        let satir = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+        satir.set_valign(gtk::Align::Center);
+
+        let secim = gtk::CheckButton::with_label(ad);
+        if let Some(ref grup) = ilk_palet_dugme {
+            secim.set_group(Some(grup));
+        } else {
+            ilk_palet_dugme = Some(secim.clone());
+        }
+        secim.set_active(baslangic.palet == palet);
+        secim.set_hexpand(true);
+
+        // 3 küçük renk örneği dairesi
+        let ornek = gtk::DrawingArea::new();
+        ornek.set_content_width(44);
+        ornek.set_content_height(16);
+        ornek.set_valign(gtk::Align::Center);
+        {
+            let koyu_k = koyu.clone();
+            ornek.set_draw_func(move |_area, cr, _w, h| {
+                let renkler = RenkPaleti::ornek_renkler(palet, koyu_k.get());
+                let y = h as f64 / 2.0;
+                for (i, r) in renkler.iter().enumerate() {
+                    let x = 7.0 + i as f64 * 14.0;
+                    cr.arc(x, y, 5.0, 0.0, std::f64::consts::TAU);
+                    cr.set_source_rgba(r.r, r.g, r.b, r.a);
+                    let _ = cr.fill();
+                }
+            });
+        }
+        ornek_alanlari.push(ornek.clone());
+
+        let secili_k = secili.clone();
+        let degisti_k = degisti.clone();
+        let bildir_k = bildir.clone();
+        secim.connect_toggled(move |d| {
+            if !d.is_active() {
+                return;
+            }
+            let mut g = secili_k.get();
+            if g.palet == palet {
+                return;
+            }
+            g.palet = palet;
+            secili_k.set(g);
+            degisti_k(g);
+            if let Err(hata) = kaydet(g, m) {
+                bildir_k(&hata);
+            }
+        });
+
+        satir.append(&secim);
+        satir.append(&ornek);
+        palet_kutu.append(&satir);
+    }
+    icerik.append(&palet_kutu);
+
+    icerik.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
+
+    // --- Dil bölümü ---
+    let dil_baslik = gtk::Label::new(None);
+    dil_baslik.set_text(m.menu_dil);
+    dil_baslik.set_xalign(0.0);
+    dil_baslik.add_css_class("kart-baslik");
+    icerik.append(&dil_baslik);
+
+    let dil_kutu = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+    dil_kutu.add_css_class("linked");
+    dil_kutu.set_homogeneous(true);
+
+    let diller = [
+        (DilSecimi::Sistem, m.dil_sistem),
+        (DilSecimi::Tr, m.dil_tr),
+        (DilSecimi::En, m.dil_en),
+    ];
+    let mut ilk_dil_dugme: Option<gtk::ToggleButton> = None;
+    for (dil_secimi, ad) in diller {
+        let dugme = gtk::ToggleButton::with_label(ad);
+        if let Some(ref grup) = ilk_dil_dugme {
+            dugme.set_group(Some(grup));
+        } else {
+            ilk_dil_dugme = Some(dugme.clone());
+        }
+        dugme.set_active(baslangic_dil == dil_secimi);
+
+        let secili_dil_k = secili_dil.clone();
+        let bildir_k = bildir.clone();
+        dugme.connect_toggled(move |d| {
+            if !d.is_active() {
+                return;
+            }
+            if secili_dil_k.get() == dil_secimi {
+                return;
+            }
+            secili_dil_k.set(dil_secimi);
+            match dil_kaydet(dil_secimi, m) {
+                Ok(()) => bildir_k(m.dil_kaydedildi_bildirimi),
+                Err(hata) => bildir_k(&hata),
+            }
+        });
+        dil_kutu.append(&dugme);
+    }
+    icerik.append(&dil_kutu);
+
+    let dil_not = gtk::Label::new(None);
+    dil_not.set_text(m.dil_yeniden_ac_notu);
+    dil_not.set_xalign(0.0);
+    dil_not.set_wrap(true);
+    dil_not.set_max_width_chars(30);
+    dil_not.add_css_class("soluk-yazi");
+    icerik.append(&dil_not);
+
+    let popover = gtk::Popover::new();
+    popover.set_child(Some(&icerik));
+    {
+        let alanlar = ornek_alanlari;
+        popover.connect_show(move |_| {
+            for alan in &alanlar {
+                alan.queue_draw();
+            }
+        });
+    }
+
+    gtk::MenuButton::builder()
+        .icon_name("open-menu-symbolic")
+        .tooltip_text(m.menu_gorunum_ipucu)
+        .popover(&popover)
+        .build()
+}
+
+#[cfg(test)]
+mod testler {
+    use super::*;
+
+    #[test]
+    fn dil_yaml_yazilir_okunur_bozuk_sisteme_duser() {
+        let sira = DIL_GECICI_SAYAC.fetch_add(1, Ordering::Relaxed);
+        let klasor = std::env::temp_dir().join(format!(
+            "sp-dil-{}-{sira}",
+            std::process::id()
+        ));
+        let yol = klasor.join("dil.yaml");
+
+        assert_eq!(dil_oku(&yol), DilSecimi::Sistem);
+
+        dil_yaz(&yol, DilSecimi::En).unwrap();
+        assert_eq!(dil_oku(&yol), DilSecimi::En);
+
+        dil_yaz(&yol, DilSecimi::Tr).unwrap();
+        assert_eq!(dil_oku(&yol), DilSecimi::Tr);
+
+        fs::write(&yol, "dil: fr\n").unwrap();
+        assert_eq!(dil_oku(&yol), DilSecimi::Sistem);
+
+        let _ = fs::remove_dir_all(&klasor);
+    }
+}
