@@ -23,6 +23,13 @@ pub struct Yazici {
     ozet: Bolum,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Yazma {
+    Yazildi,
+    /// Kullanıcı kaydı silmiş: hiçbir şey yazılmadı, bekleyen kayıtlar da atılmalı.
+    Silinmis,
+}
+
 /// Bir katmanın yazılmakta olan dosyası.
 struct Bolum {
     katman: Katman,
@@ -30,7 +37,7 @@ struct Bolum {
     boy_ms: u64,
     /// Bundan eski dosya silinir.
     saklama_ms: u64,
-    /// Son yazılan dosyanın numarası ve ilk kaydının zamanı.
+    /// Katmanın son dosyasının numarası ve ilk kaydının zamanı. Dosya artık yoksa kayıt silinmiştir.
     acik: Option<(u64, u64)>,
     en_kucuk_no: u64,
 }
@@ -38,6 +45,12 @@ struct Bolum {
 impl Bolum {
     fn yeni(katman: Katman, boy_ms: u64, saklama_ms: u64) -> Self {
         Bolum { katman, boy_ms, saklama_ms, acik: None, en_kucuk_no: 1 }
+    }
+
+    /// Diskteki son dosya. Okunamayanın üstüne yazılmaz: çok eski sayılır, sonraki yazmada yenisine geçilir.
+    fn son_dosya(&self, klasor: &Path) -> Option<(u64, u64)> {
+        let (no, yol) = dosyalar(klasor, self.katman).pop()?;
+        Some((no, ilk_zaman(&yol).unwrap_or(0)))
     }
 
     /// Saklama süresini doldurmaya yeten dosya sayısı. Yanlış saatle yazılmış dosyalar yaşlarına göre
@@ -48,17 +61,22 @@ impl Bolum {
 }
 
 impl Yazici {
-    /// Diske dokunmaz; klasör ilk yazmada oluşur.
+    /// Diske yazmaz; klasör ilk yazmada oluşur. Var olan son dosyalara şimdiden bakılır: ilk yazmadan önceki
+    /// silme de anlaşılsın.
     pub fn yeni(klasor: PathBuf, ayar: &KaraKutuAyari) -> Self {
-        Yazici {
+        let mut y = Yazici {
             klasor,
             toplam_sinir: ayar.en_cok_mb * 1024 * 1024,
             ayrinti: Bolum::yeni(Katman::Ayrinti, SAAT_MS, ayar.ayrinti_saat * SAAT_MS),
             ozet: Bolum::yeni(Katman::Ozet, GUN_MS, ayar.ozet_gun * GUN_MS),
+        };
+        for b in [&mut y.ayrinti, &mut y.ozet] {
+            b.acik = b.son_dosya(&y.klasor);
         }
+        y
     }
 
-    /// Yazdığımız dosya artık yoksa kullanıcı kaydı silmiştir.
+    /// Bildiğimiz son dosya artık yoksa kullanıcı kaydı silmiştir.
     pub fn silinmis(&self) -> bool {
         [&self.ayrinti, &self.ozet].into_iter().any(|b| {
             b.acik.is_some_and(|(no, _)| {
@@ -68,17 +86,19 @@ impl Yazici {
         })
     }
 
-    /// Silinen dosyaların yerine yeni numarayla başlanır.
+    /// Silinen dosyaların yerine yeni numarayla başlanır; duran dosya sürer.
     pub fn unut(&mut self) {
         for b in [&mut self.ayrinti, &mut self.ozet] {
-            if let Some((no, _)) = b.acik.take() {
+            let eski = b.acik.take();
+            b.acik = b.son_dosya(&self.klasor);
+            if let (None, Some((no, _))) = (b.acik, eski) {
                 b.en_kucuk_no = no + 1;
             }
         }
     }
 
     /// Kayıtları katmanın son dosyasına ekler; gerekirse yeni dosyaya geçer ve eskileri siler.
-    pub fn ekle(&mut self, katman: Katman, kayitlar: &[Kayit], simdi_ms: u64) -> io::Result<()> {
+    pub fn ekle(&mut self, katman: Katman, kayitlar: &[Kayit], simdi_ms: u64) -> io::Result<Yazma> {
         let mut metin = Vec::new();
         for k in kayitlar {
             serde_json::to_writer(&mut metin, k)?;
@@ -91,15 +111,10 @@ impl Yazici {
 
         let dosya_siniri = EN_BUYUK_KAYIT_DOSYASI.min(self.toplam_sinir / 4);
         let b = match katman {
-            Katman::Ayrinti => &mut self.ayrinti,
-            Katman::Ozet => &mut self.ozet,
+            Katman::Ayrinti => &self.ayrinti,
+            Katman::Ozet => &self.ozet,
         };
-        let onceki = b.acik.or_else(|| {
-            let (no, yol) = dosyalar(&self.klasor, katman).pop()?;
-            // Okunamayan dosyanın üstüne yazılmaz: çok eski sayılır, yenisine geçilir.
-            Some((no, ilk_zaman(&yol).unwrap_or(0)))
-        });
-        let (no, ilk_ms) = match onceki {
+        let (no, ilk_ms) = match b.acik {
             None => (b.en_kucuk_no, simdi_ms),
             Some((no, ilk)) => {
                 let boyut = std::fs::symlink_metadata(self.klasor.join(dosya_adi(katman, no))).map_or(0, |m| m.len());
@@ -107,14 +122,30 @@ impl Yazici {
                 if surer { (no, ilk) } else { (no + 1, simdi_ms) }
             }
         };
-        // Hata olursa sonraki yazma hangi dosyadan süreceğine yeniden bakar.
-        let yeni_dosya = b.acik.take().map(|(eski, _)| eski) != Some(no);
-        dosyaya_ekle(&self.klasor.join(dosya_adi(katman, no)), &metin)?;
+        let yeni_dosya = b.acik.map(|(eski, _)| eski) != Some(no);
+        let yol = self.klasor.join(dosya_adi(katman, no));
+        let sonuc = dosyaya_ekle(&yol, &metin, yeni_dosya);
+        // Silme, çağıranın `silinmis` denetiminden sonra da gelmiş olabilir.
+        if self.silinmis() {
+            if yeni_dosya && sonuc.is_ok() {
+                std::fs::remove_file(&yol)?;
+            }
+            return Ok(Yazma::Silinmis);
+        }
+        let b = match katman {
+            Katman::Ayrinti => &mut self.ayrinti,
+            Katman::Ozet => &mut self.ozet,
+        };
+        if let Err(h) = sonuc {
+            // Hangi dosyadan sürüleceğine yeniden bakılır. Dosya kalmadıysa eskisi unutulmaz: silindiği anlaşılsın.
+            b.acik = b.son_dosya(&self.klasor).or(b.acik);
+            return Err(h);
+        }
         b.acik = Some((no, ilk_ms));
         if yeni_dosya {
             self.eskileri_sil(simdi_ms);
         }
-        Ok(())
+        Ok(Yazma::Yazildi)
     }
 
     /// Önce süresi geçen ve sayıca fazla olanlar, sonra toplam boy sınıra inene kadar en eskiler
@@ -156,12 +187,12 @@ impl Yazici {
     }
 }
 
-/// Satırları dosyanın sonuna ekler. Sembolik bağ, boru ve başkasının dosyası açılmaz.
-fn dosyaya_ekle(yol: &Path, metin: &[u8]) -> io::Result<()> {
+/// Satırları dosyanın sonuna ekler. `yeni` değilse dosya var olmalı: silinmiş dosya geri gelmez. Sembolik bağ, boru ve başkasının dosyası açılmaz.
+fn dosyaya_ekle(yol: &Path, metin: &[u8], yeni: bool) -> io::Result<()> {
     let mut dosya: File = OpenOptions::new()
         .read(true)
         .append(true)
-        .create(true)
+        .create_new(yeni)
         .mode(0o600)
         .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
         .open(yol)?;
@@ -180,7 +211,7 @@ fn dosyaya_ekle(yol: &Path, metin: &[u8]) -> io::Result<()> {
     let sonuc = if son == *b"\n" { Ok(()) } else { dosya.write_all(b"\n") }.and_then(|()| dosya.write_all(metin));
     if sonuc.is_err() {
         // Disk dolduysa yarım yazılan geri alınır; aynı kayıtlar sonra yeniden denenecek.
-        let _ = dosya.set_len(bilgi.len());
+        let _ = if yeni { std::fs::remove_file(yol) } else { dosya.set_len(bilgi.len()) };
     }
     sonuc
 }
@@ -347,6 +378,24 @@ mod testler {
         assert!(numaralar(&y, Katman::Ayrinti)[0] > 1);
         let okunan = oku(&y.klasor, Katman::Ayrinti, 0, u64::MAX);
         assert!(okunan.len() >= 120 && okunan.iter().all(|k| k.ros.as_ref() == Some(&ros)));
+    }
+
+    /// Silme, `silinmis` denetiminden hemen sonra gelmiş: denetim yapılmadan doğrudan eklenir.
+    #[test]
+    fn denetimden_sonra_silinen_dosya_geri_gelmez() {
+        let bas = bas();
+        // Aynı dosyaya ekleme, saat dolunca yeni dosyaya geçiş, öbür katmanın ilk dosyası.
+        for (katman, an) in
+            [(Katman::Ayrinti, bas + 1), (Katman::Ayrinti, bas + SAAT_MS), (Katman::Ozet, bas + 1)]
+        {
+            let g = GeciciKlasor::yeni();
+            let mut y = yazici(&g, "");
+            yaz(&mut y, Katman::Ayrinti, bas);
+            ortak::kayit::sil(&y.klasor).unwrap();
+            assert_eq!(y.ekle(katman, &[kayit(an)], an).unwrap(), Yazma::Silinmis);
+            assert_eq!(std::fs::read_dir(&y.klasor).unwrap().count(), 0, "{katman:?} {an}");
+            assert!(y.silinmis());
+        }
     }
 
     #[test]

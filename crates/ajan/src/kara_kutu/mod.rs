@@ -13,7 +13,7 @@ use ortak::olcum::AjanSatiri;
 use programlar::{ProgramKaynagi, Programlar};
 use std::path::PathBuf;
 use std::time::Duration;
-use yazici::Yazici;
+use yazici::{Yazici, Yazma};
 
 /// Duvar saati ile geçen süre bundan çok ayrılırsa saat değişmiş ya da bilgisayar uyumuştur.
 const SAAT_SAPMASI_MS: u64 = 2000;
@@ -147,17 +147,11 @@ impl KaraKutu {
     }
 
     fn yaz(&mut self) {
-        // Kullanıcı kaydı sildiyse bellekte bekleyen eski kayıtlar da atılır.
         if self.yazici.silinmis() {
-            self.yazici.unut();
-            for liste in
-                [&mut self.ornekler, &mut self.ayrintilar, &mut self.ayrinti_bekleyen, &mut self.ozet_bekleyen]
-            {
-                liste.clear();
-            }
-            return;
+            return self.unut();
         }
         let duvar_ms = self.onceki.map_or(0, |a| a.duvar_ms);
+        let mut silinmis = false;
         for (katman, liste) in
             [(Katman::Ayrinti, &mut self.ayrinti_bekleyen), (Katman::Ozet, &mut self.ozet_bekleyen)]
         {
@@ -165,7 +159,11 @@ impl KaraKutu {
                 continue;
             }
             match self.yazici.ekle(katman, liste, duvar_ms) {
-                Ok(()) => {
+                Ok(Yazma::Silinmis) => {
+                    silinmis = true;
+                    break;
+                }
+                Ok(Yazma::Yazildi) => {
                     liste.clear();
                     self.hata_bildirildi = false;
                 }
@@ -176,6 +174,17 @@ impl KaraKutu {
                 }
                 Err(_) => {}
             }
+        }
+        if silinmis {
+            self.unut();
+        }
+    }
+
+    /// Kullanıcı kaydı sildi: bellekte bekleyen eski kayıtlar da atılır.
+    fn unut(&mut self) {
+        self.yazici.unut();
+        for liste in [&mut self.ornekler, &mut self.ayrintilar, &mut self.ayrinti_bekleyen, &mut self.ozet_bekleyen] {
+            liste.clear();
         }
     }
 }
@@ -207,6 +216,7 @@ mod testler {
     use ortak::kayit::{oku, sil, Deger, Hiz, KaybolanDugum, Program, TopicKaydi};
     use ortak::olcum::{AjanOlcumu, Cekirdek, Cpu, Olcum};
     use std::cell::Cell;
+    use std::os::unix::fs::PermissionsExt;
     use std::path::Path;
     use std::rc::Rc;
     use std::time::{SystemTime, UNIX_EPOCH};
@@ -363,6 +373,46 @@ mod testler {
         let k = d.oku(Katman::Ayrinti);
         assert!(!k.is_empty() && k.iter().all(|k| k.cpu == Some(Deger::tek(50.0))));
         assert_eq!(d.oku(Katman::Ozet).len(), 1);
+    }
+
+    /// Önceki oturumdan kalan `n` kayıtla başlayan ajan.
+    fn eski_kayitla(g: &GeciciKlasor) -> Deneme {
+        let mut d = Deneme::yeni(g);
+        d.ilerle(61, 5.0);
+        d.kutu = None;
+        let (duvar, klasor) = (d.duvar, d.klasor.clone());
+        let mut d = Deneme::yeni(g);
+        assert_eq!(d.klasor, klasor);
+        d.duvar = duvar;
+        d
+    }
+
+    #[test]
+    fn ilk_yazmadan_once_silinen_kayit_geri_gelmez() {
+        let g = GeciciKlasor::yeni();
+        let mut d = eski_kayitla(&g);
+        d.ilerle(40, 10.0);
+        assert!(sil(&d.klasor).unwrap() > 0);
+        d.ilerle(200, 50.0);
+        d.kutu = None;
+        let k = [d.oku(Katman::Ayrinti), d.oku(Katman::Ozet)].concat();
+        assert!(k.len() > 5 && k.iter().all(|k| k.cpu == Some(Deger::tek(50.0))), "{k:?}");
+    }
+
+    #[test]
+    fn basarisiz_yazmadan_sonra_silinen_kayit_geri_gelmez() {
+        let g = GeciciKlasor::yeni();
+        let mut d = Deneme::yeni(&g);
+        d.ilerle(61, 10.0);
+        let (_, yol) = ortak::kayit::dosyalar(&d.klasor, Katman::Ayrinti).pop().unwrap();
+        std::fs::set_permissions(yol, std::fs::Permissions::from_mode(0o400)).unwrap();
+        d.ilerle(60, 10.0);
+        assert!(d.kutu.as_ref().unwrap().hata_bildirildi);
+        sil(&d.klasor).unwrap();
+        d.ilerle(200, 50.0);
+        d.kutu = None;
+        let k = [d.oku(Katman::Ayrinti), d.oku(Katman::Ozet)].concat();
+        assert!(k.len() > 5 && k.iter().all(|k| k.cpu == Some(Deger::tek(50.0))), "{k:?}");
     }
 
     #[test]
