@@ -4,26 +4,26 @@
 <component type="desktop-application">
   <id>@KIMLIK@</id>
   <name>sysblackbox</name>
-  <summary>See what is using your computer's resources</summary>
-  <summary xml:lang="tr">Bilgisayarının kaynaklarını neyin kullandığını gör</summary>
+  <summary>Find out why your computer is slow</summary>
+  <summary xml:lang="tr">Bilgisayarının neden yavaşladığını öğren</summary>
   <developer_name>Azmi580</developer_name>
   <description>
-    <p>sysblackbox is a system monitor for Ubuntu. Its goal is to explain in plain language why your computer is slow.</p>
-    <p xml:lang="tr">sysblackbox, Ubuntu için bir sistem izleyicidir. Amacı, bilgisayarının neden yavaşladığını açık bir dille anlatmaktır.</p>
-    <p>Available today:</p>
-    <p xml:lang="tr">Bugün kullanılabilenler:</p>
+    <p>A task manager that tells you why your computer is slow. It keeps a short history, names the cause in plain language and shows the measurements behind it.</p>
+    <p xml:lang="tr">Bilgisayarının neden yavaşladığını söyleyen görev yöneticisi. Kısa bir geçmiş tutar, nedeni açık bir dille söyler ve dayandığı ölçümleri gösterir.</p>
     <ul>
-      <li>Live charts for processor, memory, disks and NVIDIA graphics cards</li>
-      <li xml:lang="tr">İşlemci, bellek, disk ve NVIDIA ekran kartı için canlı grafikler</li>
-      <li>Process list with search, sorting and safe termination</li>
-      <li xml:lang="tr">Arama, sıralama ve güvenli sonlandırma sunan işlem listesi</li>
-      <li>Startup application management</li>
-      <li xml:lang="tr">Başlangıç uygulamalarını yönetme</li>
+      <li>Detects overheating, low memory, disk waits and a saturated processor or graphics card</li>
+      <li xml:lang="tr">Aşırı ısınmayı, bellek yetersizliğini, disk beklemesini, dolan işlemciyi ve ekran kartını fark eder</li>
+      <li>24 hours of detailed and 30 days of summarized history, with comparison of two time ranges</li>
+      <li xml:lang="tr">24 saatlik ayrıntılı, 30 günlük özet geçmiş ve iki zaman aralığını karşılaştırma</li>
+      <li>Live charts for processor, memory, disks, network, battery and NVIDIA graphics cards</li>
+      <li xml:lang="tr">İşlemci, bellek, disk, ağ, pil ve NVIDIA ekran kartı için canlı grafikler</li>
+      <li>Processes, startup applications and containers</li>
+      <li xml:lang="tr">İşlemler, başlangıç uygulamaları ve konteynerler</li>
       <li>Usage and temperature in the top bar</li>
       <li xml:lang="tr">Üst barda kullanım ve sıcaklık</li>
     </ul>
-    <p>It runs without root privileges, makes no network connections and sends no telemetry.</p>
-    <p xml:lang="tr">Root yetkisi istemez, ağa bağlanmaz ve telemetri göndermez.</p>
+    <p>It runs without root privileges, never connects to the internet and sends no telemetry. History stays on your computer and can be deleted at any time.</p>
+    <p xml:lang="tr">Root yetkisi istemez, internete bağlanmaz ve telemetri göndermez. Geçmiş bilgisayarında kalır, istediğin an silebilirsin.</p>
   </description>
   <launchable type="desktop-id">@KIMLIK@.desktop</launchable>
   <icon type="stock">sysblackbox</icon>

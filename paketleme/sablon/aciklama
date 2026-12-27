@@ -1,7 +1,12 @@
-Description: system monitor that aims to explain why your computer is slow
- sysblackbox shows processor, memory, disk and NVIDIA graphics usage with live
- charts, lists running processes and manages startup applications. A small
- agent puts usage and temperature in the top bar.
+Description: task manager that tells you why your computer is slow
+ sysblackbox keeps a short history of your computer, names the cause of a
+ slowdown in plain language and shows the measurements behind it. It has live
+ charts for processor, memory, disks, network, battery and NVIDIA graphics
+ cards, and lists processes, startup applications and containers. A small agent
+ puts usage and temperature in the top bar.
  .
- It runs without root privileges, makes no network connections and sends no
- telemetry. The NVIDIA driver is optional.
+ It runs without root privileges, never connects to the internet and sends no
+ telemetry. History stays on your computer. The NVIDIA driver is optional.
+ .
+ Optional packages: sysblackbox-ros adds ROS nodes and topics, sysblackbox-watt
+ adds processor power.
