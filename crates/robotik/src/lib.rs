@@ -50,7 +50,7 @@ mod akis;
 mod model;
 
 pub use ayar::{Ayar, HizAyari};
-pub use gecmis::{Dusus, Gecmis, Nokta};
+pub use gecmis::{BeklenenHiz, Dusus, Gecmis, HizKaynagi, Nokta};
 pub use istemci::Kopru;
 pub use konum::ros_var_mi;
 pub use model::{Durum, Goruntu, HataNedeni, IzlemeHatasi, Izlenen};

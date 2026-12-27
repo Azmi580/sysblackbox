@@ -1,7 +1,7 @@
 //! Pencerenin okuduğu durum ve satırların ona işlenmesi.
 
 use crate::ayar::Ayar;
-use crate::gecmis::{Dusus, Gecmis};
+use crate::gecmis::{BeklenenHiz, Dusus, Gecmis};
 use crate::sozlesme::{
     Dugum, HataKodu, Kaybolan, KopruYuku, OlcumSatiri, RedNedeni, RosBilgisi, Satir, Topic, TopicOlcumu,
 };
@@ -74,6 +74,8 @@ pub struct Izlenen {
     pub gecmis: Arc<Gecmis>,
     /// Hızın beklenenin altına düştüğü aralıklar, eskiden yeniye.
     pub dususler: Vec<Dusus>,
+    /// Öğrenilen ya da ayarda verilen hız; henüz bilinmiyorsa `None`.
+    pub beklenen: Option<BeklenenHiz>,
 }
 
 /// `Kopru::izle` çağrısının reddi.
@@ -156,7 +158,9 @@ impl Model {
             let i = &mut self.g.izlenenler[i];
             let gecmis = Arc::make_mut(&mut i.gecmis);
             gecmis.ekle(o.zaman_ms, &t, a.gecmis_boyu);
-            i.dususler = gecmis.dususler(&a.hiz);
+            let sonuc = gecmis.degerlendir(&a.hiz, a.beklenen_hz.get(&t.topic).copied());
+            i.beklenen = sonuc.beklenen;
+            i.dususler = sonuc.dususler;
             i.olcum = Some(t);
         }
     }
@@ -195,6 +199,7 @@ pub(crate) fn ros_yok(kod: Option<HataKodu>, cikis: Option<i32>) -> bool {
 #[cfg(test)]
 mod testler {
     use super::*;
+    use crate::gecmis::HizKaynagi;
     use crate::sozlesme::OlcumDurumu;
 
     #[test]
@@ -212,7 +217,7 @@ mod testler {
 
     #[test]
     fn izlenen_degisince_kalanin_gecmisi_durur() {
-        let a = Ayar::default();
+        let a = Ayar { beklenen_hz: [("/b".to_string(), 10.0)].into(), ..Ayar::default() };
         let mut m = Model::default();
         let adlar = |l: &[&str]| l.iter().map(|s| s.to_string()).collect::<Vec<_>>();
         let (ilk, son) = (adlar(&["/a", "/b"]), adlar(&["/0", "/b", "/c"]));
@@ -228,6 +233,7 @@ mod testler {
         m.izlenenleri_esitle(son.iter().map(|t| (t, None)));
         let boylar: Vec<_> = m.g.izlenenler.iter().map(|i| (i.topic.as_str(), i.gecmis.noktalar().len())).collect();
         assert_eq!(boylar, [("/0", 0), ("/b", 1), ("/c", 0)]);
+        assert_eq!(m.g.izlenenler[1].beklenen.map(|b| (b.hz, b.kaynak)), Some((10.0, HizKaynagi::Verilen)));
         m.sifirla();
         assert!(m.g.izlenenler[1].olcum.is_none() && m.g.izlenenler[1].gecmis.noktalar().len() == 1);
     }

@@ -42,8 +42,12 @@ impl Gecmis {
     }
 
     pub fn dususler(&self, a: &HizAyari) -> Vec<Dusus> {
+        self.degerlendir(a, None).dususler
+    }
+
+    pub fn degerlendir(&self, a: &HizAyari, verilen: Option<f64>) -> HizSonucu {
         let noktalar: Vec<Nokta> = self.noktalar.iter().copied().collect();
-        dususler(&noktalar, a)
+        degerlendir(&noktalar, a, verilen)
     }
 }
 
@@ -57,54 +61,89 @@ pub struct Dusus {
     pub bitis_ms: u64,
     /// Son noktada hâlâ düşük.
     pub suruyor: bool,
-    /// Düşüşten önce öğrenilen hız.
+    /// Düşüş başladığında beklenen hız.
     pub beklenen_hz: f64,
     pub en_dusuk_hz: f64,
 }
 
-/// Zaman sırasındaki noktalardan düşüşleri çıkarır.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HizKaynagi {
+    /// `Ayar::beklenen_hz` ile kullanıcı verdi.
+    Verilen,
+    Ogrenilen,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct BeklenenHiz {
+    pub hz: f64,
+    pub kaynak: HizKaynagi,
+}
+
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct HizSonucu {
+    /// Son noktada geçerli olan; düzenli hız görülmediyse `None`.
+    pub beklenen: Option<BeklenenHiz>,
+    pub dususler: Vec<Dusus>,
+}
+
+/// Beklenen hızı öğrenir ve altına düşülen aralıkları çıkarır. Noktalar zaman sırasında olmalı.
 ///
-/// Beklenen hız yalnız düşüşten **önceki** noktalardan öğrenilir; topic sonradan hızlandıysa eski hali düşüş
-/// sayılmaz. Düzenli hızı olmayan topic'te hiçbir şey öğrenilmez, sonuç boş kalır. Kalıcı olarak yavaşlatılan
-/// topic, eski hız geçmişten düşene kadar düşük görünür; sonra yeni hız beklenen olur.
-pub fn dususler(noktalar: &[Nokta], a: &HizAyari) -> Vec<Dusus> {
-    let Some(en_yuksek) = beklenen_hz(noktalar, a) else { return Vec::new() };
-    let esik = |beklenen: f64| beklenen * (1.0 - a.dusus_yuzde / 100.0);
+/// - Hız, `ogrenme_ms` boyunca kararlı kalırsa öğrenilir. Sonradan daha yüksek bir hız aynı süre kararlı kalırsa
+///   beklenen ona yükselir: yük altında açılan topic'in düşük hali kalıcı olmaz. Kısa sıçrama yükseltmez.
+/// - Yalnız önceki noktalara bakılır; hızlanan topic'in eski hali düşüş sayılmaz.
+/// - Düzenli hızı olmayan topic'te hiçbir şey öğrenilmez.
+/// - Düşüş `alisma_ms` sürer ve yeni hız kararlıysa beklenen ona iner, düşüş kapanır. Susan topic'e alışılmaz.
+/// - `verilen` hız öğrenmenin yerine geçer, değişmez; altında kalındıkça düşüş sürer.
+pub fn degerlendir(noktalar: &[Nokta], a: &HizAyari, verilen: Option<f64>) -> HizSonucu {
+    let verilen = verilen.filter(|h| h.is_finite() && *h > 0.0);
+    let mut beklenen = verilen;
     let mut sonuc = Vec::new();
     let mut acik: Option<Dusus> = None;
     for (i, n) in noktalar.iter().enumerate() {
         let ara = ara_ms(noktalar, i);
-        if ara == 0 {
+        let dusuk = beklenen.zip(n.hz).filter(|(b, hz)| *hz < b * (1.0 - a.dusus_yuzde / 100.0));
+        if ara == 0 || dusuk.is_none() {
             kapat(&mut acik, &mut sonuc, a);
         }
-        // Baştaki noktalardan öğrenilen hız hepsinden öğrenileni geçemez; çoğu nokta burada elenir.
-        let Some(hz) = n.hz.filter(|h| *h < esik(en_yuksek)) else {
-            kapat(&mut acik, &mut sonuc, a);
-            continue;
-        };
-        if let Some(d) = &mut acik {
-            if hz < esik(d.beklenen_hz) {
-                d.bitis_ms = n.zaman_ms;
-                d.en_dusuk_hz = d.en_dusuk_hz.min(hz);
-                continue;
-            }
-            kapat(&mut acik, &mut sonuc, a);
-        }
-        if let Some(beklenen) = beklenen_hz(&noktalar[..i], a).filter(|b| hz < esik(*b)) {
-            acik = Some(Dusus {
+        if let Some((beklenen_hz, hz)) = dusuk {
+            let d = acik.get_or_insert(Dusus {
                 baslangic_ms: n.zaman_ms - ara,
                 bitis_ms: n.zaman_ms,
                 suruyor: false,
-                beklenen_hz: beklenen,
+                beklenen_hz,
                 en_dusuk_hz: hz,
             });
+            d.bitis_ms = n.zaman_ms;
+            d.en_dusuk_hz = d.en_dusuk_hz.min(hz);
+        }
+        if verilen.is_some() {
+            continue;
+        }
+        let Some(kararli) = kararli_hiz(&noktalar[..=i], a) else { continue };
+        let alisildi = acik.is_some_and(|d| d.bitis_ms - d.baslangic_ms >= a.alisma_ms.max(a.ogrenme_ms));
+        if alisildi {
+            kapat(&mut acik, &mut sonuc, a);
+            beklenen = Some(kararli);
+        } else {
+            beklenen = Some(beklenen.map_or(kararli, |b| b.max(kararli)));
         }
     }
     if let Some(d) = &mut acik {
         d.suruyor = true;
     }
     kapat(&mut acik, &mut sonuc, a);
-    sonuc
+    let kaynak = if verilen.is_some() { HizKaynagi::Verilen } else { HizKaynagi::Ogrenilen };
+    HizSonucu { beklenen: beklenen.map(|hz| BeklenenHiz { hz, kaynak }), dususler: sonuc }
+}
+
+/// Öğrenilen hıza göre düşüşler; kurallar `degerlendir`de.
+pub fn dususler(noktalar: &[Nokta], a: &HizAyari) -> Vec<Dusus> {
+    degerlendir(noktalar, a, None).dususler
+}
+
+/// Öğrenilen hız; kurallar `degerlendir`de.
+pub fn beklenen_hz(noktalar: &[Nokta], a: &HizAyari) -> Option<f64> {
+    degerlendir(noktalar, a, None).beklenen.map(|b| b.hz)
 }
 
 fn kapat(acik: &mut Option<Dusus>, sonuc: &mut Vec<Dusus>, a: &HizAyari) {
@@ -118,24 +157,22 @@ fn ara_ms(noktalar: &[Nokta], i: usize) -> u64 {
     if ara <= EN_UZUN_ARA_MS { ara } else { 0 }
 }
 
-/// En az `ogrenme_ms` boyunca, küçük oynamalarla korunan en yüksek hız. Öyle bir hız yoksa `None`.
-pub fn beklenen_hz(noktalar: &[Nokta], a: &HizAyari) -> Option<f64> {
-    let mut hizlar: Vec<(f64, u64)> = (0..noktalar.len())
-        .filter_map(|i| Some((noktalar[i].hz.filter(|h| *h > 0.0)?, ara_ms(noktalar, i))))
-        .filter(|(_, ara)| *ara > 0)
-        .collect();
-    hizlar.sort_by(|x, y| y.0.total_cmp(&x.0));
-    let (mut son, mut sure) = (0, 0);
-    for bas in 0..hizlar.len() {
-        let alt = hizlar[bas].0 * (1.0 - a.tolerans_yuzde / 100.0);
-        while son < hizlar.len() && hizlar[son].0 >= alt {
-            sure += hizlar[son].1;
-            son += 1;
+/// Ölçülmüş son `ogrenme_ms` sürenin ortanca hızı; sürenin `kararli_yuzde` kadarı ona yakın değilse `None`.
+fn kararli_hiz(noktalar: &[Nokta], a: &HizAyari) -> Option<f64> {
+    let (mut hizlar, mut sure) = (Vec::new(), 0);
+    for i in (0..noktalar.len()).rev() {
+        let ara = ara_ms(noktalar, i);
+        if let Some(hz) = noktalar[i].hz.filter(|_| ara > 0) {
+            hizlar.push((hz, ara));
+            sure += ara;
         }
         if sure >= a.ogrenme_ms.max(1) {
-            return Some(hizlar[(bas + son) / 2].0);
+            hizlar.sort_by(|x, y| x.0.total_cmp(&y.0));
+            let ortanca = hizlar[hizlar.len() / 2].0;
+            let pay = ortanca * a.tolerans_yuzde / 100.0;
+            let yakin: u64 = hizlar.iter().filter(|(h, _)| (h - ortanca).abs() <= pay).map(|(_, s)| s).sum();
+            return (ortanca > 0.0 && yakin as f64 >= sure as f64 * a.kararli_yuzde / 100.0).then_some(ortanca);
         }
-        sure -= hizlar[bas].1;
     }
     None
 }
@@ -144,7 +181,14 @@ pub fn beklenen_hz(noktalar: &[Nokta], a: &HizAyari) -> Option<f64> {
 mod testler {
     use super::*;
 
-    const A: HizAyari = HizAyari { ogrenme_ms: 30_000, tolerans_yuzde: 10.0, dusus_yuzde: 20.0, en_az_ms: 5_000 };
+    const A: HizAyari = HizAyari {
+        ogrenme_ms: 30_000,
+        tolerans_yuzde: 15.0,
+        kararli_yuzde: 75.0,
+        dusus_yuzde: 20.0,
+        en_az_ms: 5_000,
+        alisma_ms: 180_000,
+    };
 
     /// Saniyede bir nokta; her çift `(saniye, hız)`.
     fn seri(parcalar: &[(usize, Option<f64>)]) -> Vec<Nokta> {
@@ -181,6 +225,67 @@ mod testler {
     #[test]
     fn hizlanan_topicin_eski_hali_dusus_degil() {
         assert_eq!(dususler(&seri(&[(60, Some(10.0)), (60, Some(30.0))]), &A), []);
+    }
+
+    fn ogrenilen(n: &[Nokta]) -> f64 {
+        let b = degerlendir(n, &A, None).beklenen.unwrap();
+        assert_eq!(b.kaynak, HizKaynagi::Ogrenilen);
+        b.hz.round()
+    }
+
+    /// /odom: yük altında 22 Hz ile açıldı, yük kalktıkça 50 Hz'e çıktı, sonra yavaşladı.
+    #[test]
+    fn yuk_altinda_ogrenilen_hiz_yukselir() {
+        let n = seri(&[(60, Some(22.0)), (60, Some(35.0)), (60, Some(50.0)), (20, Some(10.0))]);
+        assert_eq!([60, 120, 180].map(|i| ogrenilen(&n[..i])), [22.0, 35.0, 51.0]);
+        assert_eq!(dususler(&n[..180], &A), []);
+        let d = dususler(&n, &A);
+        assert_eq!((d.len(), d[0].baslangic_ms, d[0].beklenen_hz.round()), (1, 1_179_000, 51.0));
+        assert!(d[0].suruyor);
+    }
+
+    #[test]
+    fn oynak_ama_kararli_hiz_da_ogrenilir() {
+        let mut n = seri(&[(60, Some(22.0)), (60, Some(35.0))]);
+        for (i, x) in n[60..].iter_mut().enumerate() {
+            x.hz = Some([35.0, 31.0, 39.0, 33.0, 27.0, 36.0, 38.0, 32.0][i % 8]);
+        }
+        assert!((ogrenilen(&n) - 34.0).abs() <= 2.0);
+    }
+
+    #[test]
+    fn kisa_sicrama_yukseltmez() {
+        let n = seri(&[(60, Some(3.8)), (12, Some(10.0)), (40, Some(3.8))]);
+        assert_eq!((ogrenilen(&n), dususler(&n, &A).len()), (4.0, 0));
+    }
+
+    #[test]
+    fn verilen_hiz_ogrenilenin_yerine_gecer() {
+        let yavas = seri(&[(300, Some(3.8))]);
+        assert_eq!((ogrenilen(&yavas), dususler(&yavas, &A).len()), (4.0, 0));
+        let s = degerlendir(&yavas, &A, Some(10.0));
+        assert_eq!(s.beklenen, Some(BeklenenHiz { hz: 10.0, kaynak: HizKaynagi::Verilen }));
+        // Verilen hıza alışılmaz.
+        assert!(s.dususler.len() == 1 && s.dususler[0].suruyor);
+        let hizli = seri(&[(60, Some(3.8)), (60, Some(10.0))]);
+        assert!(!degerlendir(&hizli, &A, Some(10.0)).dususler[0].suruyor);
+        assert_eq!(ogrenilen(&hizli), 10.0);
+        for bozuk in [0.0, -1.0, f64::NAN, f64::INFINITY] {
+            assert_eq!(degerlendir(&yavas, &A, Some(bozuk)), degerlendir(&yavas, &A, None));
+        }
+    }
+
+    #[test]
+    fn kalici_yavaslamaya_alisilir_susana_alisilmaz() {
+        let n = seri(&[(60, Some(50.0)), (240, Some(10.0)), (10, Some(5.0))]);
+        assert!(dususler(&n[..230], &A)[0].suruyor);
+        let d = dususler(&n[..300], &A);
+        assert!(d.len() == 1 && !d[0].suruyor && d[0].bitis_ms - d[0].baslangic_ms == 180_000, "{d:?}");
+        assert_eq!(ogrenilen(&n[..300]), 10.0);
+        // Yeni hızın da altına düşerse yeniden söylenir.
+        let d = dususler(&n, &A);
+        assert!(d.len() == 2 && d[1].suruyor && d[1].beklenen_hz.round() == 10.0);
+        assert!(dususler(&seri(&[(60, Some(50.0)), (240, Some(0.0))]), &A)[0].suruyor);
     }
 
     #[test]
