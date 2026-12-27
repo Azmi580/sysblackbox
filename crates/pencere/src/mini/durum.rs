@@ -4,13 +4,17 @@
 use std::io;
 use std::path::{Path, PathBuf};
 
-use ortak::olcum::Olcum;
+use ortak::ayar::{Ayar, GpuSecimi};
+use ortak::metin::{doldur, metin, Dil};
+use ortak::olcum::{Gpu, GpuEki, TamSatir};
 use serde::{Deserialize, Serialize};
 use serde_yaml_ng::Value;
 
-use crate::bicim::{oran, temiz_yuzde};
+use crate::bicim::{bayt, oran, temiz_yuzde, yuzde_tamsayi};
 use crate::gecmis::HalkaTampon;
 use crate::gorunum::{ayar_dosyasi_yolu, kucuk_ayar_oku, kucuk_ayar_yaz};
+use crate::renk::Durum;
+use crate::veri::{gpu_eklerini_esle, gpu_kimligi};
 
 const MINI_AYAR_DOSYASI: &str = "mini.yaml";
 const EN_BUYUK_MINI_AYAR: u64 = 4096;
@@ -330,6 +334,104 @@ pub fn hedef_konum_hesapla(
     Some((x, y))
 }
 
+/// Mini pencerede GPU satırı için hesaplanmış metin ve ipucu verisi.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MiniGpuVerisi {
+    pub yuzde_yazi: String,
+    pub sicaklik: Option<(String, Durum)>,
+    pub ipucu: String,
+}
+
+fn bellek_ipucu_eki(gpu: &Gpu, ek: &GpuEki, dil: Dil) -> String {
+    let m = metin(dil);
+    let deger = if ek.paylasimli {
+        match (ek.paylasimli_kullanilan, ek.paylasimli_toplam) {
+            (Some(k), Some(t)) if t > 0 => Some(format!("{} / {}", bayt(k, dil), bayt(t, dil))),
+            (Some(k), _) => Some(bayt(k, dil)),
+            (None, _) => gpu.vram_kullanilan.map(|k| bayt(k, dil)),
+        }
+    } else {
+        match (gpu.vram_kullanilan, gpu.vram_toplam) {
+            (Some(k), Some(t)) if t > 0 => Some(format!("{} / {}", bayt(k, dil), bayt(t, dil))),
+            (Some(k), _) => Some(bayt(k, dil)),
+            _ => None,
+        }
+    };
+
+    match deger {
+        Some(d) => {
+            let sablon = if ek.paylasimli {
+                m.mini_ipucu_gpu_ram_ek
+            } else {
+                m.mini_ipucu_gpu_vram_ek
+            };
+            doldur(sablon, &[("deger", &d)])
+        }
+        None => String::new(),
+    }
+}
+
+/// Mini göstergede `ayar.gpu_secimi` ile seçilen ekran kartının görünüm verisini üretir.
+pub fn mini_gpu_gorunumu(
+    gpular: &[Gpu],
+    ekler: &[GpuEki],
+    ayar: &Ayar,
+    dil: Dil,
+) -> Option<MiniGpuVerisi> {
+    if gpular.is_empty() {
+        return None;
+    }
+    let m = metin(dil);
+    let eslenmis = gpu_eklerini_esle(gpular, ekler);
+    let secilen = ayar.gpu_secimi.sec(&eslenmis);
+    let gpu = gpular.get(secilen).unwrap_or(&gpular[0]);
+    let ek = eslenmis.get(secilen).unwrap_or(&eslenmis[0]);
+
+    if ek.uykuda {
+        return Some(MiniGpuVerisi {
+            yuzde_yazi: m.gpu_uykuda_rozet.to_owned(),
+            sicaklik: None,
+            ipucu: m.mini_ipucu_gpu_uykuda.to_owned(),
+        });
+    }
+
+    let yuzde_yazi = gpu
+        .kullanim_yuzde
+        .map(|k| yuzde_tamsayi(k, dil))
+        .unwrap_or_else(|| m.durum_etkin.to_owned());
+    let bellek_ek = bellek_ipucu_eki(gpu, ek, dil);
+
+    let (sicaklik, temel_ipucu) = match gpu.sicaklik_c {
+        Some(s) => {
+            let d = Durum::esikten(
+                f64::from(s),
+                ayar.gpu_sicaklik_uyari_c as f64,
+                ayar.gpu_sicaklik_kritik_c as f64,
+            );
+            let sic_s = format!("{s}°C");
+            let ipucu = doldur(
+                m.mini_ipucu_gpu_sicaklik,
+                &[
+                    ("kullanim", &yuzde_yazi),
+                    ("sicaklik", &sic_s),
+                    ("durum", d.yazi(m)),
+                ],
+            );
+            (Some((sic_s, d)), ipucu)
+        }
+        None => (
+            None,
+            doldur(m.mini_ipucu_gpu, &[("kullanim", &yuzde_yazi)]),
+        ),
+    };
+
+    Some(MiniGpuVerisi {
+        yuzde_yazi,
+        sicaklik,
+        ipucu: format!("{temel_ipucu}{bellek_ek}"),
+    })
+}
+
 /// Mini pencere grafikleri için hafif halka tampon topluluğu.
 #[derive(Debug, Clone)]
 pub struct MiniGecmis {
@@ -337,6 +439,7 @@ pub struct MiniGecmis {
     pub gpu: HalkaTampon,
     pub ram: HalkaTampon,
     gpu_var: bool,
+    secili_gpu_kimligi: Option<String>,
 }
 
 impl MiniGecmis {
@@ -348,24 +451,39 @@ impl MiniGecmis {
             gpu: HalkaTampon::yeni(kapasite),
             ram: HalkaTampon::yeni(kapasite),
             gpu_var: false,
+            secili_gpu_kimligi: None,
         }
     }
 
-    /// Yeni ölçümü CPU, RAM ve varsa ilk GPU tamponuna ekler.
-    pub fn ekle(&mut self, olcum: &Olcum) {
+    /// Yeni tam satırı CPU, RAM ve `gpu_secimi` ile seçilen GPU tamponuna ekler.
+    pub fn ekle_tam_satir(&mut self, tam: &TamSatir, gpu_secimi: GpuSecimi) {
+        let olcum = &tam.satir.ajan.olcum;
         self.cpu.ekle(temiz_yuzde(olcum.cpu.kullanim_yuzde));
         let ram_yuzde = (oran(olcum.bellek.kullanilan, olcum.bellek.toplam) * 100.0) as f32;
         self.ram.ekle(ram_yuzde);
 
-        if let Some(gpu) = olcum.gpular.first() {
+        if !olcum.gpular.is_empty() {
+            let eslenmis = gpu_eklerini_esle(&olcum.gpular, &tam.gpu_ekleri);
+            let secilen = gpu_secimi.sec(&eslenmis);
+            let gpu = olcum.gpular.get(secilen).unwrap_or(&olcum.gpular[0]);
+            let ek = eslenmis.get(secilen).unwrap_or(&eslenmis[0]);
+            let kimlik = gpu_kimligi(secilen, gpu, ek);
+
+            if self.secili_gpu_kimligi.as_deref() != Some(kimlik.as_str()) {
+                self.gpu.temizle();
+                self.secili_gpu_kimligi = Some(kimlik);
+            }
             self.gpu_var = true;
-            let gpu_yuzde = gpu
-                .kullanim_yuzde
-                .map(|v| (v as f32).min(100.0))
-                .unwrap_or(0.0);
-            self.gpu.ekle(gpu_yuzde);
+            if ek.uykuda {
+                self.gpu.bosluk_ekle();
+            } else if let Some(v) = gpu.kullanim_yuzde {
+                self.gpu.ekle((v as f32).min(100.0));
+            } else {
+                self.gpu.bosluk_ekle();
+            }
         } else {
             self.gpu_var = false;
+            self.secili_gpu_kimligi = None;
             self.gpu.temizle();
         }
     }
@@ -379,6 +497,7 @@ impl MiniGecmis {
         self.gpu.temizle();
         self.ram.temizle();
         self.gpu_var = false;
+        self.secili_gpu_kimligi = None;
     }
 }
 
@@ -620,37 +739,103 @@ mod testler {
     }
 
     #[test]
-    fn mini_gecmis_olcumleri_kaydeder_ve_temizler() {
+    fn mini_gecmis_olcumleri_kaydeder_uykuda_bosluk_ekler_ve_temizler() {
+        use ortak::olcum::{AjanOlcumu, GpuSatici, Olcum};
+
         let mut g = MiniGecmis::yeni(30, 1000);
         assert_eq!(g.cpu.kapasite(), 30);
         assert!(!g.gpu_var());
 
-        let olcum = Olcum {
-            cpu: Cpu {
-                kullanim_yuzde: 42.5,
+        let mut tam = TamSatir::default();
+        tam.satir.ajan = AjanOlcumu {
+            olcum: Olcum {
+                cpu: Cpu {
+                    kullanim_yuzde: 42.5,
+                    ..Default::default()
+                },
+                bellek: Bellek {
+                    toplam: 1000,
+                    kullanilan: 500,
+                    ..Default::default()
+                },
+                gpular: vec![Gpu {
+                    ad: "AMD RX".to_owned(),
+                    kullanim_yuzde: Some(75),
+                    ..Default::default()
+                }],
                 ..Default::default()
             },
-            bellek: Bellek {
-                toplam: 1000,
-                kullanilan: 500,
-                ..Default::default()
-            },
-            gpular: vec![Gpu {
-                kullanim_yuzde: Some(75),
-                ..Default::default()
-            }],
             ..Default::default()
         };
-        g.ekle(&olcum);
+        tam.gpu_ekleri = vec![GpuEki {
+            satici: GpuSatici::Amd,
+            pci: "0000:03:00.0".to_owned(),
+            ..Default::default()
+        }];
+        g.ekle_tam_satir(&tam, GpuSecimi::Otomatik);
         assert!(g.gpu_var());
         assert_eq!(g.cpu.uzunluk(), 1);
         assert_eq!(g.gpu.en_buyuk(), 75.0);
         assert_eq!(g.ram.en_buyuk(), 50.0);
+
+        // Uyku ölçüm boşluğu ekler, 0 yazmaz.
+        tam.gpu_ekleri[0].uykuda = true;
+        tam.satir.ajan.olcum.gpular[0].kullanim_yuzde = None;
+        g.ekle_tam_satir(&tam, GpuSecimi::Otomatik);
+        let gpu_noktalar: Vec<Option<f32>> = g.gpu.iter_secenek().copied().collect();
+        assert_eq!(gpu_noktalar, vec![Some(75.0), None]);
 
         g.temizle();
         assert!(!g.gpu_var());
         assert_eq!(g.cpu.uzunluk(), 0);
         assert_eq!(g.gpu.uzunluk(), 0);
         assert_eq!(g.ram.uzunluk(), 0);
+    }
+
+    #[test]
+    fn mini_gpu_gorunumu_secim_uyku_sicakliksiz_ve_ram_ipucu_dogru() {
+        use crate::veri::{demo_olcum_uret, DemoKipi};
+        use ortak::olcum::GpuSatici;
+
+        let mut ayar = Ayar::metinden("");
+        let norm = demo_olcum_uret(3, 1_700_000_003_000, DemoKipi::Normal, Dil::Tr);
+
+        // Otomatik -> NVIDIA harici, ipucunda VRAM yazar.
+        let nv = mini_gpu_gorunumu(
+            &norm.satir.ajan.olcum.gpular,
+            &norm.gpu_ekleri,
+            &ayar,
+            Dil::Tr,
+        )
+        .unwrap();
+        assert!(nv.sicaklik.is_some());
+        assert!(nv.ipucu.contains("VRAM"), "{}", nv.ipucu);
+
+        // Intel seçilince -> sıcaklıksız, ipucunda VRAM yerine RAM yazar.
+        ayar.gpu_secimi = GpuSecimi::Satici(GpuSatici::Intel);
+        let intel = mini_gpu_gorunumu(
+            &norm.satir.ajan.olcum.gpular,
+            &norm.gpu_ekleri,
+            &ayar,
+            Dil::Tr,
+        )
+        .unwrap();
+        assert!(intel.sicaklik.is_none());
+        assert!(intel.ipucu.contains("RAM"), "{}", intel.ipucu);
+        assert!(!intel.ipucu.contains("VRAM"), "{}", intel.ipucu);
+
+        // AMD demo uykudayken -> "Uykuda" / "Sleeping", sıcaklıksız.
+        ayar.gpu_secimi = GpuSecimi::Otomatik;
+        let amd = demo_olcum_uret(24, 1_700_000_024_000, DemoKipi::Amd, Dil::En);
+        let uykuda = mini_gpu_gorunumu(
+            &amd.satir.ajan.olcum.gpular,
+            &amd.gpu_ekleri,
+            &ayar,
+            Dil::En,
+        )
+        .unwrap();
+        assert_eq!(uykuda.yuzde_yazi, metin(Dil::En).gpu_uykuda_rozet);
+        assert!(uykuda.sicaklik.is_none());
+        assert_eq!(uykuda.ipucu, metin(Dil::En).mini_ipucu_gpu_uykuda);
     }
 }

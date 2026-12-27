@@ -25,7 +25,7 @@ use gtk::{gdk, gio, glib};
 use ortak::ayar::Ayar;
 use ortak::gorunum::{gorunum_yolu, Palet};
 use ortak::metin::{doldur, metin, Dil, Metin};
-use ortak::olcum::Olcum;
+use ortak::olcum::TamSatir;
 
 use crate::bicim::{oran, sicaklik, temiz_sonlu, yuzde_tam, yuzde_tamsayi};
 use crate::gorunum;
@@ -35,7 +35,9 @@ use crate::renk::{
 };
 use crate::veri::{self, DemoKipi, VeriOlayi};
 
-use self::durum::{KonumTakibi, MiniAyar, MiniBoy, MiniGecmis, SAYDAMLIK_SECENEKLERI};
+use self::durum::{
+    mini_gpu_gorunumu, KonumTakibi, MiniAyar, MiniBoy, MiniGecmis, SAYDAMLIK_SECENEKLERI,
+};
 use self::x11::X11Pencere;
 
 const KURULU_YOL: &str = "/usr/bin/sysblackbox";
@@ -68,6 +70,9 @@ pub(crate) fn surec_ac(
         }
         DemoKipi::Sorun => {
             komut.arg("--demo-sorun");
+        }
+        DemoKipi::Amd => {
+            komut.arg("--demo-amd");
         }
         DemoKipi::Yok => {}
     }
@@ -505,7 +510,8 @@ impl MiniDurum {
         }
     }
 
-    fn olcum_yansit(&mut self, olcum: &Olcum) -> bool {
+    fn olcum_yansit(&mut self, tam: &TamSatir) -> bool {
+        let olcum = &tam.satir.ajan.olcum;
         let dil = self.dil;
         let m = metin(dil);
         let mut boyut_degisti = false;
@@ -557,42 +563,24 @@ impl MiniDurum {
             }
         }
 
-        // GPU
-        if let Some(gpu) = olcum.gpular.first() {
+        // GPU (`ayar.gpu_secimi` ile seçilen kart; uykuda / sıcaklıksız / paylaşımlı RAM ipucu dahil)
+        if let Some(gpu_v) =
+            mini_gpu_gorunumu(&olcum.gpular, &tam.gpu_ekleri, &self.ayar, dil)
+        {
             boyut_degisti |= self.normal.gpu_gorunurluk_ayarla(true);
             boyut_degisti |= self.kucuk.gpu_gorunurluk_ayarla(true);
 
-            let gpu_yuzde_s = gpu
-                .kullanim_yuzde
-                .map(|k| yuzde_tamsayi(k, dil))
-                .unwrap_or_else(|| m.durum_etkin.to_owned());
-            etiket_guncelle(&self.normal.gpu_yuzde, &gpu_yuzde_s);
-            etiket_guncelle(&self.kucuk.gpu_yuzde, &gpu_yuzde_s);
+            etiket_guncelle(&self.normal.gpu_yuzde, &gpu_v.yuzde_yazi);
+            etiket_guncelle(&self.kucuk.gpu_yuzde, &gpu_v.yuzde_yazi);
 
-            match gpu.sicaklik_c {
-                Some(s) => {
-                    let d = Durum::esikten(
-                        f64::from(s),
-                        self.ayar.gpu_sicaklik_uyari_c as f64,
-                        self.ayar.gpu_sicaklik_kritik_c as f64,
-                    );
-                    let sic_s = format!("{s}°C");
+            match gpu_v.sicaklik {
+                Some((sic_s, d)) => {
                     etiket_guncelle(&self.normal.gpu_sicaklik, &sic_s);
                     etiket_guncelle(&self.kucuk.gpu_sicaklik, &sic_s);
                     boyut_degisti |= gorunurluk_degistir(&self.normal.gpu_sicaklik, true);
                     boyut_degisti |= gorunurluk_degistir(&self.kucuk.gpu_sicaklik, true);
                     durum_sinifi_uygula(&self.normal.gpu_sicaklik, d);
                     durum_sinifi_uygula(&self.kucuk.gpu_sicaklik, d);
-                    let ipucu = doldur(
-                        m.mini_ipucu_gpu_sicaklik,
-                        &[
-                            ("kullanim", &gpu_yuzde_s),
-                            ("sicaklik", &sic_s),
-                            ("durum", d.yazi(m)),
-                        ],
-                    );
-                    self.normal.gpu_ipucu_ayarla(Some(&ipucu));
-                    ipucu_guncelle(&self.kucuk.gpu_grup, Some(&ipucu));
                 }
                 None => {
                     etiket_guncelle(&self.normal.gpu_sicaklik, "");
@@ -601,11 +589,10 @@ impl MiniDurum {
                     boyut_degisti |= gorunurluk_degistir(&self.kucuk.gpu_sicaklik, false);
                     durum_sinifi_temizle(&self.normal.gpu_sicaklik);
                     durum_sinifi_temizle(&self.kucuk.gpu_sicaklik);
-                    let ipucu = doldur(m.mini_ipucu_gpu, &[("kullanim", &gpu_yuzde_s)]);
-                    self.normal.gpu_ipucu_ayarla(Some(&ipucu));
-                    ipucu_guncelle(&self.kucuk.gpu_grup, Some(&ipucu));
                 }
             }
+            self.normal.gpu_ipucu_ayarla(Some(&gpu_v.ipucu));
+            ipucu_guncelle(&self.kucuk.gpu_grup, Some(&gpu_v.ipucu));
         } else {
             boyut_degisti |= self.normal.gpu_gorunurluk_ayarla(false);
             boyut_degisti |= self.kucuk.gpu_gorunurluk_ayarla(false);
@@ -770,33 +757,34 @@ fn olaylari_tuket(d: &Rc<RefCell<MiniDurum>>, m: &'static Metin) {
             return;
         };
 
-        let mut son_olcum: Option<Olcum> = None;
+        let mut son_satir: Option<TamSatir> = None;
         let mut son_baglanti_olayi: Option<VeriOlayi> = None;
+        let gpu_secimi = st.ayar.gpu_secimi;
 
         loop {
             match st.veri_rx.try_recv() {
                 Ok(VeriOlayi::TopluOlcum(yigin)) => {
                     if let Ok(mut g) = st.gecmis.try_borrow_mut() {
-                        for satir in yigin {
-                            g.ekle(&satir.ajan.olcum);
-                            son_olcum = Some(satir.ajan.olcum);
+                        for tam in yigin {
+                            g.ekle_tam_satir(&tam, gpu_secimi);
+                            son_satir = Some(tam);
                         }
                     }
                     son_baglanti_olayi = None;
                 }
-                Ok(VeriOlayi::Olcum(satir)) => {
+                Ok(VeriOlayi::Olcum(tam)) => {
                     if let Ok(mut g) = st.gecmis.try_borrow_mut() {
-                        g.ekle(&satir.ajan.olcum);
+                        g.ekle_tam_satir(&tam, gpu_secimi);
                     }
-                    son_olcum = Some(satir.ajan.olcum);
+                    son_satir = Some(tam);
                     son_baglanti_olayi = None;
                 }
                 Ok(VeriOlayi::Baglaniliyor) => {
-                    son_olcum = None;
+                    son_satir = None;
                     son_baglanti_olayi = Some(VeriOlayi::Baglaniliyor);
                 }
                 Ok(VeriOlayi::Koptu) => {
-                    son_olcum = None;
+                    son_satir = None;
                     son_baglanti_olayi = Some(VeriOlayi::Koptu);
                 }
                 Err(std::sync::mpsc::TryRecvError::Empty)
@@ -805,8 +793,8 @@ fn olaylari_tuket(d: &Rc<RefCell<MiniDurum>>, m: &'static Metin) {
         }
 
         let mut boyut_degisti = false;
-        if let Some(olcum) = son_olcum {
-            boyut_degisti |= st.olcum_yansit(&olcum);
+        if let Some(tam) = son_satir {
+            boyut_degisti |= st.olcum_yansit(&tam);
         } else if let Some(olay) = son_baglanti_olayi {
             match olay {
                 VeriOlayi::Baglaniliyor => {
