@@ -94,7 +94,7 @@ value, so do not install it on a computer shared with people you do not trust.
 | | Noetic | Humble | Jazzy | Lyrical |
 |---|---|---|---|---|
 | Live test of the bridge in a container | passed | passed | passed | passed |
-| Same test with the installed package | passed | passed | not tested | not tested |
+| Same test with the installed package | passed | passed | passed | passed |
 
 - It only observes: no publishing, service calls or parameter changes.
 - Measuring a topic means subscribing to it. You choose which ones, up to 8.
@@ -144,7 +144,7 @@ cd sysblackbox
 sudo apt install ./target/paket/sysblackbox_0.1.0_amd64.deb
 ```
 
-The optional packages are written to `target/paket/ek/`. To share a package, build it on 22.04: one built on a newer
+The optional packages are written to the same folder. To share a package, build it on 22.04: one built on a newer
 Ubuntu will not install on older ones.
 
 ## Known limits

@@ -95,7 +95,7 @@ görebilir; güvenmediğin kişilerle paylaştığın bilgisayara kurma.
 | | Noetic | Humble | Jazzy | Lyrical |
 |---|---|---|---|---|
 | Köprünün konteynerde canlı denemesi | geçti | geçti | geçti | geçti |
-| Aynı deneme, kurulu paketle | geçti | geçti | denenmedi | denenmedi |
+| Aynı deneme, kurulu paketle | geçti | geçti | geçti | geçti |
 
 - Yalnız izler: yayın yapmaz, servis çağırmaz, parametre değiştirmez.
 - Bir topic'i ölçmek için ona abone olur. Hangileri olduğunu sen seçersin, en çok 8.
@@ -144,7 +144,7 @@ cd sysblackbox
 sudo apt install ./target/paket/sysblackbox_0.1.0_amd64.deb
 ```
 
-İsteğe bağlı paketler `target/paket/ek/` içine yazılır. Paketi paylaşacaksan 22.04'te üret: yeni Ubuntu'da üretilen
+İsteğe bağlı paketler aynı klasöre yazılır. Paketi paylaşacaksan 22.04'te üret: yeni Ubuntu'da üretilen
 paket eskisine kurulmaz.
 
 ## Bilinen sınırlar
