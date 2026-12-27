@@ -5,7 +5,8 @@
 #   konteyner/dene.sh 24.04 jazzy        yalnız seçilenler
 #   konteyner/dene.sh tek-paket          22.04'te üretilmiş .deb'i üç Ubuntu'da da dener (önce 22.04 koşmalı)
 #   konteyner/dene.sh yukseltme          20.04 paketi kuruluyken ana pakete geçer (önce 20.04 ve 22.04)
-#   konteyner/dene.sh kurulu-kopru       sysblackbox-ros'u Noetic ve Humble'a kurup dener (önce 20.04 ve 22.04)
+#   konteyner/dene.sh kurulu-kopru       sysblackbox-ros'u dört ROS'a kurup dener (önce 20.04 ve 22.04);
+#                                        tek ROS için kurulu-noetic, kurulu-jazzy gibi
 #   konteyner/dene.sh --temizle          bu betiğin imaj ve önbelleklerini siler
 #
 # COMMIT=HEAD verilirse çalışma klasörü yerine o commit denenir (yarım kalmış değişiklik karışmaz).
@@ -18,7 +19,7 @@ CEKIRDEK=${CEKIRDEK:-0,1}
 ON=sysblackbox-deneme
 
 case ${1:-} in
-    -h | --help) sed -n '2,12s/^# \{0,1\}//p' "${BASH_SOURCE[0]}"; exit 0 ;;
+    -h | --help) sed -n '2,13s/^# \{0,1\}//p' "${BASH_SOURCE[0]}"; exit 0 ;;
     --temizle)
         podman ps -aq --filter "name=^$ON-" | xargs -r podman rm -f
         podman images -q "localhost/$ON" | sort -u | xargs -r podman rmi -f
@@ -47,6 +48,8 @@ else
     echo "Kaynak: çalışma klasörünün şu anki hali"
 fi
 chmod 644 "$GECICI/kaynak.tar"
+# Konteynerde .git yoktur; paketin tarihi yine son commit'ten gelsin.
+export SOURCE_DATE_EPOCH=${SOURCE_DATE_EPOCH:-$(git -C "$KOK" log -1 --format=%ct 2>/dev/null || date +%s)}
 OZETLER=()
 
 calistir() { # sistem aşama imaj betik [podman seçeneği...]
@@ -54,7 +57,7 @@ calistir() { # sistem aşama imaj betik [podman seçeneği...]
     AD=$ON-$1-$2-$$
     shift 4
     rm -rf "$hedef"; mkdir -p "$hedef"
-    podman run --name "$AD" "${SINIR[@]}" -e CEKIRDEK="$CEKIRDEK" -v "$GECICI/kaynak.tar:/kaynak.tar:ro" \
+    podman run --name "$AD" "${SINIR[@]}" -e CEKIRDEK="$CEKIRDEK" -e SOURCE_DATE_EPOCH -v "$GECICI/kaynak.tar:/kaynak.tar:ro" \
         -v "$BURASI/ic:/ic:ro" "$@" "$imaj" bash "/ic/$betik" || kod=$?
     podman cp "$AD:/cikti/." "$hedef/" || kod=1
     podman rm -f "$AD" >/dev/null; AD=
@@ -89,8 +92,10 @@ yukseltme_dene() {
     calistir 22.04 yukseltme docker.io/library/ubuntu:22.04 yukseltme-dene.sh \
         -v "$GECICI/eski.deb:/eski.deb:ro" -v "$GECICI/yeni.deb:/yeni.deb:ro"
 }
-kopru_dene() { # ros-dağıtımı ana-paketi-üreten-ubuntu
-    deb_bul "$2" 'sysblackbox_*.deb' paket.deb && deb_bul 22.04 'sysblackbox-ros_*.deb' ros.deb || return 1
+kopru_dene() { # ros-dağıtımı
+    local ureten=22.04
+    [[ $1 == noetic ]] && ureten=20.04 # Noetic, Ubuntu 20.04 üstündedir
+    deb_bul "$ureten" 'sysblackbox_*.deb' paket.deb && deb_bul 22.04 'sysblackbox-ros_*.deb' ros.deb || return 1
     kur "$1" ros.Containerfile "DAGITIM=$1" || return 1
     calistir "$1" kurulu-kopru "localhost/$ON:$1" kurulu-kopru-dene.sh \
         -v "$GECICI/paket.deb:/paket.deb:ro" -v "$GECICI/ros.deb:/ros.deb:ro"
@@ -106,7 +111,8 @@ for s in "$@"; do
         tek-paket)
             for u in 22.04 24.04 26.04; do echo "-- $u"; paket_dene "$u" tek-paket 22.04 || break; done ;;
         yukseltme) yukseltme_dene ;;
-        kurulu-kopru) kopru_dene noetic 20.04; kopru_dene humble 22.04 ;;
+        kurulu-kopru) for r in noetic humble jazzy lyrical; do echo "-- $r"; kopru_dene "$r"; done ;;
+        kurulu-*) kopru_dene "${s#kurulu-}" ;;
         humble | jazzy | lyrical | noetic)
             kur "$s" ros.Containerfile "DAGITIM=$s" || continue
             calistir "$s" ros "localhost/$ON:$s" ros-dene.sh --network=none ;;

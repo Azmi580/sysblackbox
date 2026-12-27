@@ -3,9 +3,8 @@
 Rootless podman 3.4.4 ile, resmi `ubuntu` ve `ros` imajlarında, 27 Aralık 2026. "Geçti" yalnız burada gerçekten
 çalıştırılan adım için yazılır. Kaynak commit'leri:
 
-- `aabeae3`: 20.04 ve 22.04 sütunları, 20.04 paketi, yükseltme, kurulu köprü. `paketleme/` ve `konteyner/`
-  bu commit'in üstündeki, 20.04 paketini ekleyen değişikliklerle denendi.
-- `36d0577`: 24.04 ve 26.04 sütunları, tek paket ayrıntısı.
+- `d7324e0`: Ubuntu bölümünün tamamı, 20.04 paketi, yükseltme, kurulu köprü. Paketler, bu commit'in üstüne yalnız
+  `paketleme/` ve `konteyner/` değişiklikleri (tek klasör, SHA256SUMS, lintian açıklaması) eklenerek üretildi.
 - `91e8f33`: ROS bölümündeki kaynaktan denemeler.
 
 Yinelemek için: `konteyner/dene.sh` (hepsi), `konteyner/dene.sh 24.04 jazzy` (seçerek),
@@ -18,15 +17,19 @@ Yinelemek için: `konteyner/dene.sh` (hepsi), `konteyner/dene.sh 24.04 jazzy` (s
 | **Tek paket:** 22.04'te üretilen `.deb`, değiştirilmeden | **geçti** | **geçti** | **geçti** | **kurulmadı**, kendi paketi var |
 | Rust | 1.91 (dağıtım) | 1.97 (dağıtım) | 1.97 (dağıtım) | rustup (depodaki en yeni 1.80, gereken 1.85) |
 | Yerel derleme | geçti | geçti | geçti | penceresiz geçti |
-| Birim testleri | 362 geçti | 290 geçti | 290 geçti | penceresiz 279 geçti |
-| Yerel `.deb` üretimi, `denetle.sh` | geçti (not) | geçti | geçti | penceresiz geçti |
+| Birim testleri | 377 geçti | 377 geçti | 377 geçti | penceresiz 281 geçti |
+| Yerel `.deb` üretimi, `denetle.sh` | geçti | geçti | geçti | penceresiz geçti |
 | Yerel `.deb` ile kurma, çalıştırma, kaldırma | geçti | geçti | geçti | penceresiz geçti |
 | Ajan `--bir-kez` | geçti | geçti | geçti | geçti |
 
-24.04 ve 26.04'te 2, 20.04 ve 22.04'te (daha yeni commit) 3 test atlandı; canlı servis isterler.
+Her sistemde 3 test atlandı; canlı servis isterler.
 
-Not: 22.04'te `denetle.sh` ilk koşuda, imajda apt paket listesi olmadığı için bağımlılık adımında kaldı. Betik artık
-bu durumda adımı atlayıp yazıyor; aynı paketler yeni betikle geçti. Bağımlılıklar gerçek kurulumla sınandı.
+`denetle.sh` bu imajlarda bağımlılık çözümünü atlar (apt paket listesi yok); bağımlılıklar gerçek kurulumla sınandı.
+Paketi durdurmayan, bilinen bulgular:
+
+- Lisans seçilmediği için appstreamcli `metadata-license-missing` hatası verir.
+- 24.04 ve 26.04'ün appstreamcli'si `app-categories-missing` hatası da verir.
+- 26.04'ün lintian'ı `sysblackbox-watt` için `aliased-location` hatası verir (`/lib` yerine `/usr/lib` ister).
 
 ### Tek paket ayrıntısı
 
@@ -34,7 +37,7 @@ bu durumda adımı atlayıp yazıyor; aynı paketler yeni betikle geçti. Bağı
 |---|---|---|---|
 | `apt install ./paket.deb` (temiz imaj) | geçti | geçti | geçti |
 | `dpkg -V`, `ldd` | geçti | geçti | geçti |
-| Pencere `--demo`, 7 sayfanın her biri, Xvfb | geçti | geçti | geçti |
+| Pencere `--demo`, 13 sayfanın her biri, Xvfb | geçti | geçti | geçti |
 | Ajan ve pencere birlikte, demosuz | geçti | geçti | geçti |
 | GTK uyarısı veya hatası | yok | yok | yok |
 | Kaldırınca sistemde kalan dosya | yok | yok | yok |
@@ -84,14 +87,14 @@ Köprü kaynak klasöründen, konteynerler ağsız.
 
 `sysblackbox-ros` paketi ana paketle birlikte kuruldu; köprü `/usr/lib/sysblackbox/ros/baslat.sh` yolundan açıldı.
 
-| Madde | Noetic (20.04 paketiyle) | Humble (22.04 paketiyle) |
-|---|---|---|
-| İki paketi birlikte kurma | geçti | geçti |
-| ROS ortamı yüklü değilken dağıtımı kendisi buluyor | geçti | geçti |
-| Canlı test | geçti (3 senaryo) | geçti (Fast DDS) |
-| Kaldırınca sistemde kalan dosya | yok | yok |
+| Madde | Noetic (20.04 paketiyle) | Humble | Jazzy | Lyrical |
+|---|---|---|---|---|
+| İki paketi birlikte kurma | geçti | geçti | geçti | geçti |
+| ROS ortamı yüklü değilken dağıtımı kendisi buluyor | geçti | geçti | geçti | geçti |
+| Canlı test (ROS 2'de Fast DDS) | geçti (3 senaryo) | geçti | geçti | geçti |
+| Kaldırınca sistemde kalan dosya | yok | yok | yok | yok |
 
-Jazzy ve Lyrical'da kurulu köprü denenmedi. Aynı makinede birden çok ROS dağıtımı kurulu durum denenmedi.
+Aynı makinede birden çok ROS dağıtımı kurulu durum denenmedi.
 
 ## Konteyner sayfası
 

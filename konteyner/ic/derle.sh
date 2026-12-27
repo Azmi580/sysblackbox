@@ -20,5 +20,5 @@ kaydet "test sayısı" bilgi "$(awk '/^test result:/{g+=$4; k+=$6; a+=$8}
 SECENEK=()
 [[ ${#HARIC[@]} -eq 0 ]] || SECENEK=(--penceresiz)
 adim ".deb üretimi ve denetle.sh ${SECENEK[*]}" paket yetkisiz env CARGO_BUILD_JOBS=2 paketleme/deb-olustur.sh "${SECENEK[@]}"
-cp target/paket/*.deb target/paket/ek/*.deb "$CIKTI/" 2>/dev/null
+cp target/paket/*.deb target/paket/SHA256SUMS "$CIKTI/" 2>/dev/null
 exit 0
