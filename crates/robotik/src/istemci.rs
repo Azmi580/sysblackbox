@@ -224,8 +224,10 @@ impl Yonetici {
             }
             self.izlenenleri_yansit();
             let bekleme = if !calissin {
+                // Süreç kapanırken kuyruk boşaltılır; o arada gelen istek kaçmasın diye yeniden bakılır.
+                let kapatildi = self.surec.is_some();
                 self.dur();
-                None
+                kapatildi.then_some(Duration::ZERO)
             } else {
                 if baslat_no != self.baslat_no {
                     self.baslat_no = baslat_no;

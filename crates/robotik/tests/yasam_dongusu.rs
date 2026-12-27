@@ -230,3 +230,21 @@ fn demo_dolu_baslar() {
     d.kopru().izle("/tf").unwrap();
     d.bekle(|g| g.izlenenler.len() == 4 && g.izlenenler[3].gecmis.noktalar().len() > 100);
 }
+
+/// Süreç kapatılırken gelen istek kaybolmamalı: yoksa `drop` hiç bitmez, `baslat` köprüyü açmaz.
+#[test]
+fn kapanirken_gelen_istek_kaybolmaz() {
+    for bekleme in [0, 5, 20] {
+        let d = Deneme::yeni("kapanirken", |_| {});
+        d.bekle(calisiyor);
+        d.kopru().durdur();
+        std::thread::sleep(Duration::from_millis(bekleme));
+        d.kopru().baslat();
+        // Araya sıkışan iki istekte süreç hiç kapanmamış da olabilir; önemli olan çalışır halde kalması.
+        std::thread::sleep(Duration::from_millis(400));
+        d.bekle(calisiyor);
+        d.kopru().durdur();
+        std::thread::sleep(Duration::from_millis(bekleme));
+        assert!(d.birak() < Duration::from_secs(5));
+    }
+}
