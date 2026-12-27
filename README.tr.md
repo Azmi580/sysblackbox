@@ -1,6 +1,6 @@
 # sysblackbox
 
-[English](README.md)
+[English](README.md) · **Azmi Öztaş** tarafından geliştirilmiştir · [GPL-3.0-or-later](LICENSE)
 
 **Ubuntu için, bilgisayarının neden yavaşladığını söyleyen görev yöneticisi.**
 
@@ -43,9 +43,19 @@ ile başlatılan oyunlarda çalışır; gerçek bir oyunla henüz denenmedi.
 Türkçe ve İngilizce, açık ve koyu tema, biri renk körü dostu birkaç grafik paleti. Sende olmayan donanımın sayfası
 gizlenir ya da olmadığını yazar.
 
-| Geçmiş | İşlemci | Robotik |
-|---|---|---|
-| ![Geçmiş sayfası](docs/ekran/gecmis.png) | ![İşlemci sayfası](docs/ekran/islemci.png) | ![Robotik sayfası](docs/ekran/robotik.png) |
+## Görüntüler
+
+| Geçmiş: istediğin ana dön | Her çekirdek ayrı |
+|---|---|
+| ![Geçmiş: istediğin ana dön](docs/ekran/gecmis.png) | ![Her çekirdek ayrı](docs/ekran/islemci.png) |
+
+| ROS topic'leri | FPS ve takılmalar |
+|---|---|
+| ![ROS topic'leri](docs/ekran/robotik.png) | ![FPS ve takılmalar](docs/ekran/oyun.png) |
+
+| Docker ve Podman | Açık tema |
+|---|---|
+| ![Docker ve Podman](docs/ekran/konteyner.png) | ![Açık tema](docs/ekran/acik-tema.png) |
 
 ## Kurulum
 
@@ -172,4 +182,7 @@ farklı olabilir.
 
 ## Lisans
 
-Henüz seçilmedi (TBD).
+**Azmi Öztaş** tarafından geliştirilmiştir. Telif hakkı © 2026 Azmi Öztaş.
+
+Özgür ve açık kaynaktır; [GNU Genel Kamu Lisansı v3.0 veya üstü](LICENSE) ile dağıtılır. Herkes kullanabilir,
+inceleyebilir, değiştirebilir ve paylaşabilir. Paylaşılan sürümler aynı lisansla açık kalmalı ve telif bildirimini korumalıdır.

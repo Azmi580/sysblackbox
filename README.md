@@ -1,6 +1,6 @@
 # sysblackbox
 
-[Türkçe](README.tr.md)
+[Türkçe](README.tr.md) · Developed by **Azmi Öztaş** · [GPL-3.0-or-later](LICENSE)
 
 **A task manager for Ubuntu that tells you why your computer is slow.**
 
@@ -42,9 +42,19 @@ Works only for games started with MangoHud; not yet tested with a real game.
 English and Turkish, light and dark themes, several chart palettes including a color-blind friendly one.
 Pages for hardware you do not have stay hidden or say so.
 
-| History | Processor | Robotics |
-|---|---|---|
-| ![History page](docs/ekran/en/gecmis.png) | ![Processor page](docs/ekran/en/islemci.png) | ![Robotics page](docs/ekran/en/robotik.png) |
+## Screenshots
+
+| History: go back to any moment | Every core on its own |
+|---|---|
+| ![History: go back to any moment](docs/ekran/en/gecmis.png) | ![Every core on its own](docs/ekran/en/islemci.png) |
+
+| ROS topics | FPS and stutters |
+|---|---|
+| ![ROS topics](docs/ekran/en/robotik.png) | ![FPS and stutters](docs/ekran/en/oyun.png) |
+
+| Docker and Podman | Light theme |
+|---|---|
+| ![Docker and Podman](docs/ekran/en/konteyner.png) | ![Light theme](docs/ekran/en/acik-tema.png) |
 
 ## Install
 
@@ -171,4 +181,7 @@ On the development machine the idle agent uses about 0.5–0.8% of one core and 
 
 ## License
 
-TBD. No license has been chosen yet.
+Developed by **Azmi Öztaş**. Copyright © 2026 Azmi Öztaş.
+
+Free and open source under the [GNU General Public License v3.0 or later](LICENSE): anyone may use, study, change and
+share it. Shared versions must stay open under the same license and keep the copyright notice.
