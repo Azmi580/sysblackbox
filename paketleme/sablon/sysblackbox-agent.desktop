@@ -1,0 +1,15 @@
+[Desktop Entry]
+Type=Application
+Name=sysblackbox
+GenericName=System Monitor
+GenericName[tr]=Sistem İzleyici
+Comment=Show usage and temperature in the top bar
+Comment[tr]=Üst barda kullanımı ve sıcaklığı gösterir
+Keywords=system;monitor;cpu;gpu;temperature;
+Keywords[tr]=sistem;izleyici;işlemci;ekran kartı;sıcaklık;
+Exec=sysblackbox-agent
+TryExec=sysblackbox-agent
+Icon=sysblackbox
+Terminal=false
+StartupNotify=false
+Categories=System;Monitor;

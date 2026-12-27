@@ -1,4 +1,4 @@
-@PAKET@ (@SURUM@) jammy; urgency=medium
+@PAKET@ (@DEB_SURUM@) @DAGITIM@; urgency=medium
 
   * Release @SURUM@. See @SITE@/releases
 

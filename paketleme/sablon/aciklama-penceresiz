@@ -1,0 +1,8 @@
+Description: top bar system monitor (Ubuntu 20.04 build without the window)
+ sysblackbox shows processor and NVIDIA graphics usage and temperature in the
+ top bar. This build for Ubuntu 20.04 contains only the agent: the window needs
+ GTK 4 and libadwaita, which Ubuntu 20.04 does not have.
+ .
+ It runs without root privileges, makes no network connections and sends no
+ telemetry. The NVIDIA driver is optional. After upgrading to Ubuntu 22.04,
+ install the regular package to get the window.

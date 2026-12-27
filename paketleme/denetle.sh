@@ -64,6 +64,8 @@ paket_denetle() { # deb
         if var desktop-file-validate; then
             desktop-file-validate "$kok"/usr/share/applications/*.desktop && echo "temiz" || sorun ".desktop hatalı"
         fi
+    fi
+    if [[ -d $kok/usr/share/metainfo ]]; then
         baslik "$ad: appstreamcli"
         if var appstreamcli; then
             # Lisans seçilene kadar metadata_license eksiği beklenir; bu yüzden paketi başarısız saymaz.
@@ -117,7 +119,9 @@ baslik "paketler arasında çakışan dosya"
 awk '$1 !~ /^d/ {print $6}' "$GECICI"/*.liste | sort | uniq -d | grep . && sorun "aynı dosya birden çok pakette" || echo "yok"
 
 baslik "bağımlılık çözümü (kurmadan)"
-if var apt-get; then
+if ! compgen -G "/var/lib/apt/lists/*_Packages*" >/dev/null; then
+    echo "atlandı: apt paket listesi yok (sudo apt update)"
+elif var apt-get; then
     apt-get install --simulate "${DEBLER[@]}" || sorun "bağımlılıklar çözülmüyor"
 fi
 
