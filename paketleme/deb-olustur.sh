@@ -8,7 +8,7 @@
 #   paketleme/deb-olustur.sh --cikti KLASÖR       paketin yazılacağı yer (varsayılan: target/paket)
 #   paketleme/deb-olustur.sh --penceresiz         Ubuntu 20.04 paketi: yalnız ajan. 20.04'te çalıştırılır.
 #
-# İsteğe bağlı paketler çıktı klasörünün altındaki ek/ içine yazılır. sysblackbox-ros her Ubuntu'da aynıdır;
+# Bütün paketlerin özetleri aynı klasördeki SHA256SUMS dosyasına yazılır. sysblackbox-ros her Ubuntu'da aynıdır;
 # 20.04 için ayrıca üretilmez.
 set -euo pipefail
 umask 022
@@ -103,6 +103,9 @@ paket_ac() { # ad: PAKET, AGAC ve BELGE bundan sonra bu paketi gösterir
     doldur copyright "$BELGE/copyright"
     doldur changelog "$BELGE/changelog"
     gzip -9n "$BELGE/changelog"
+    if [[ -f $SABLON/lintian-$PAKET ]]; then
+        install -D -m 644 "$SABLON/lintian-$PAKET" "$AGAC/usr/share/lintian/overrides/$PAKET"
+    fi
 }
 
 ikili_koy() { # ad kurulacağı-klasör
@@ -137,7 +140,8 @@ paket_kapat() { # mimari çıktı-klasörü açıklama-şablonu ek-alan...
     mkdir -p "$yer"
     deb=$(cd "$yer" && pwd)/${PAKET}_${SURUM}_$DOSYA_EKI$mimari.deb
     dpkg-deb --root-owner-group -Zxz --build "$AGAC" "$deb"
-    (cd "$yer" && sha256sum "${deb##*/}" | tee "${deb##*/}.sha256")
+    # Klasörde öbür Ubuntu'nun paketi de olabilir; bu sürümün bütün paketleri birlikte özetlenir.
+    (cd "$yer" && sha256sum sysblackbox*_"$SURUM"_*.deb >SHA256SUMS)
     DEBLER+=("$deb")
 }
 
@@ -182,7 +186,7 @@ for k in ros ros1; do
     install -m 755 "$KOK/$k/baslat.sh" "$hedef/"
     install -m 644 "$KOK/$k"/*.md "$BELGE/"
 done
-paket_kapat all "$CIKTI/ek" aciklama-ros "Depends: python3 (>= 3.8), python3-yaml, sysblackbox" \
+paket_kapat all "$CIKTI" aciklama-ros "Depends: python3 (>= 3.8), python3-yaml, sysblackbox" \
     "Suggests: ros-humble-ros-base | ros-jazzy-ros-base | ros-lyrical-ros-base | ros-noetic-ros-base"
 
 # --- sysblackbox-watt. Yetkili servis ana programdan sonra makinede kalmasın diye ona bağlıdır.
@@ -196,7 +200,7 @@ for b in postinst prerm postrm; do
 done
 BAGIMLILIK=$(bagimliliklar /usr/libexec/sysblackbox-watt)
 # 247: birimdeki ProtectProc= ve ProcSubset= kısıtları daha eskisinde sessizce yok sayılır.
-paket_kapat "$MIMARI" "$CIKTI/ek" aciklama-watt "Depends: $BAGIMLILIK, sysblackbox, systemd (>= 247)"
+paket_kapat "$MIMARI" "$CIKTI" aciklama-watt "Depends: $BAGIMLILIK, sysblackbox, systemd (>= 247)"
 
 "$BURASI/denetle.sh" "${DEBLER[@]}"
 printf 'Paket: %s\n' "${DEBLER[@]}"

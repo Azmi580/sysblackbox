@@ -1,0 +1,4 @@
+# Not a bundled copy of the C library: serde_yaml_ng uses unsafe-libyaml, a
+# translation of libyaml to Rust. It is compiled in like every Rust crate and
+# cannot be replaced by the system's libyaml.
+sysblackbox: embedded-library *libyaml*
