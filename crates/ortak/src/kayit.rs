@@ -160,9 +160,21 @@ pub struct Kayit {
     /// Program değerlerinin kapsadığı süre; 0 ise programlara bakılmamıştır.
     #[serde(rename = "prog_s", skip_serializing_if = "sifir")]
     pub program_sure_ms: u64,
+    /// Diski en çok kullanan program. Yalnız disk beklemesi varken aranır.
+    #[serde(rename = "prog_d", skip_serializing_if = "Option::is_none")]
+    pub disk_programi: Option<DiskProgrami>,
     /// ROS kaydı kapalıysa ya da o sürede köprüden veri gelmediyse `None`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub ros: Option<RosKaydi>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct DiskProgrami {
+    /// Süreçlere bakıldı ama disk kullanan görülmediyse boş; o zaman pay 0'dır.
+    pub ad: String,
+    /// Bütün disk trafiğindeki payı, yüzde. Okunamayan süreçlerin trafiği bu payı düşürür.
+    pub pay: f64,
 }
 
 /// Mesaj içeriği, türü ve node'un komut satırı bilerek yok. Adlar ROS ağından gelir, güvenilmez metindir.
@@ -311,6 +323,7 @@ impl Kayit {
             gpular: gpular.collect(),
             programlar: Vec::new(),
             program_sure_ms: 0,
+            disk_programi: None,
             ros: None,
         }
     }
@@ -335,6 +348,9 @@ impl Kayit {
     fn temizle(mut self) -> Self {
         self.programlar.truncate(2 * PROGRAM_SAYISI);
         for p in &mut self.programlar {
+            p.ad = temiz_ad(&p.ad, EN_UZUN_AD);
+        }
+        if let Some(p) = &mut self.disk_programi {
             p.ad = temiz_ad(&p.ad, EN_UZUN_AD);
         }
         self.gpular.truncate(EN_COK_GPU);
@@ -394,8 +410,24 @@ fn sayilari_birlestir(kayitlar: &[Kayit]) -> Option<Kayit> {
         gpular: gpulari_birlestir(kayitlar),
         programlar: programlari_birlestir(kayitlar),
         program_sure_ms: kayitlar.iter().fold(0, |t, k| t.saturating_add(k.program_sure_ms)),
+        disk_programi: disk_programini_birlestir(kayitlar),
         ros: roslari_birlestir(kayitlar),
     })
+}
+
+/// Payı süreyle ağırlıklı en büyük olan program. Bakılmayan süre payı düşürmez.
+pub(crate) fn disk_programini_birlestir<'a>(kayitlar: impl IntoIterator<Item = &'a Kayit>) -> Option<DiskProgrami> {
+    let mut toplam = 0.0;
+    let mut paylar: Vec<(&str, f64)> = Vec::new();
+    for (sure, p) in kayitlar.into_iter().filter_map(|k| Some((k.sure_ms.max(1) as f64, k.disk_programi.as_ref()?))) {
+        toplam += sure;
+        match paylar.iter_mut().find(|(ad, _)| *ad == p.ad) {
+            Some((_, t)) => *t += p.pay * sure,
+            None => paylar.push((&p.ad, p.pay * sure)),
+        }
+    }
+    let (ad, pay) = paylar.into_iter().max_by(|a, b| a.1.total_cmp(&b.1))?;
+    Some(DiskProgrami { ad: ad.to_owned(), pay: pay / toplam })
 }
 
 /// (süre, değer) çiftlerinin ağırlıklı ortalaması ve tepesi; değeri olmayan kayıt hesaba girmez.

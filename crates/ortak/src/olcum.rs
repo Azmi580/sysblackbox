@@ -8,7 +8,7 @@ pub struct Olcum {
     pub cpu: Cpu,
     pub bellek: Bellek,
     pub diskler: Vec<Disk>,
-    /// NVIDIA sürücüsü yoksa boş.
+    /// Önce harici, sonra paylaşımlı kartlar; aynı türde PCI adresi sırasında. Kart yoksa boş.
     pub gpular: Vec<Gpu>,
 }
 
@@ -196,7 +196,7 @@ pub struct Fan {
     pub devir: u32,
 }
 
-/// Ajanın yolladığı satırın tamamı: `AjanOlcumu` alanları, ağ ve fan. Yalnız `AjanOlcumu` okuyan pencere de çalışır.
+/// `AjanOlcumu` alanları, ağ ve fan. Yalnız `AjanOlcumu` okuyan pencere de çalışır.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct AjanSatiri {
@@ -206,6 +206,82 @@ pub struct AjanSatiri {
     pub ag: Vec<AgArayuzu>,
     /// Sistem fan algılayıcısı vermiyorsa boş.
     pub fanlar: Vec<Fan>,
+}
+
+/// Ajanın yolladığı satırın tamamı: `AjanSatiri` alanları ve kart ekleri. Yalnız `AjanSatiri` okuyan
+/// pencere de çalışır.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct TamSatir {
+    #[serde(flatten)]
+    pub satir: AjanSatiri,
+    /// `Olcum::gpular` ile aynı sırada ve boyda; eski ajanda boştur.
+    pub gpu_ekleri: Vec<GpuEki>,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum GpuSatici {
+    Nvidia,
+    Amd,
+    Intel,
+    #[default]
+    #[serde(other)]
+    Bilinmiyor,
+}
+
+/// `Gpu::kullanim_yuzde` neyi sayar?
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum KullanimKapsami {
+    /// Kartın bütün işi.
+    #[default]
+    Tam,
+    /// Yalnız bu kullanıcının süreçleri; gerçek kullanım daha yüksek olabilir.
+    /// Tanınmayan (daha yeni ajandan gelen) kapsam da buraya düşer.
+    #[serde(other)]
+    KendiSurecleri,
+}
+
+/// `Gpu`da olmayan alanlar. Okunamayan değer `None`dır.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct GpuEki {
+    pub satici: GpuSatici,
+    /// Kart işlemcinin içinde, kendi belleği yok, RAM kullanır. AMD'de `Gpu::vram_*` o zaman
+    /// RAM'in BIOS'ta karta ayrılmış bölümüdür.
+    pub paylasimli: bool,
+    /// Kart güç tasarrufunda uyuyor. Uyandırmamak için okunmaz; ölçüm alanları boştur.
+    pub uykuda: bool,
+    /// Kartın değişmeyen kimliği, ör. `0000:01:00.0`.
+    pub pci: String,
+    /// Çekirdek sürücüsünün adı, ör. `i915`. NVIDIA'nın sürüm numarası `Gpu::surucu` içindedir.
+    pub cekirdek_surucusu: Option<String>,
+    pub kullanim_kapsami: KullanimKapsami,
+    /// Kartın kullandığı RAM, bayt. AMD'de bütün sistemin GTT kullanımı. Intel'de bu kullanıcının
+    /// süreçlerinin toplamı: süreçlerin paylaştığı tampon birden çok sayılabilir.
+    pub paylasimli_kullanilan: Option<u64>,
+    /// Kartın kullanabileceği en çok RAM (AMD: GTT sınırı).
+    pub paylasimli_toplam: Option<u64>,
+    /// Yonganın en sıcak noktası (AMD junction). `Gpu::sicaklik_c` kenar sıcaklığıdır.
+    pub sicaklik_nokta_c: Option<u32>,
+    pub sicaklik_bellek_c: Option<u32>,
+    pub fan_devir: Option<u32>,
+    /// Kodlama ve çözmeyi aynı birim yapan kartlarda (Intel) o birimin kullanımı.
+    pub video_yuzde: Option<u32>,
+    /// `Gpu::guc_w` işlemciyi de içerir (AMD APU).
+    pub guc_cpu_dahil: bool,
+    /// `Gpu::islemler` ile aynı sırada; NVIDIA'da boştur.
+    pub islemler: Vec<GpuIslemEki>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct GpuIslemEki {
+    pub pid: u32,
+    pub kullanim_yuzde: Option<u32>,
+    /// Sürecin kart için kullandığı RAM, bayt; VRAM değildir.
+    pub paylasimli_bellek: Option<u64>,
 }
 
 impl AjanSatiri {
@@ -259,6 +335,28 @@ mod testler {
         assert_eq!((eski.ajan.olcum.zaman_ms, eski.ag.len(), eski.fanlar.len()), (7, 0, 0));
         let bilinmeyen: AgArayuzu = serde_json::from_str(r#"{"tur": "uydu"}"#).unwrap();
         assert_eq!(bilinmeyen.tur, AgTuru::Sanal);
+    }
+
+    #[test]
+    fn gpu_ekleri_satira_uyumlu_eklenir() {
+        let ek = GpuEki {
+            satici: GpuSatici::Intel,
+            paylasimli: true,
+            kullanim_kapsami: KullanimKapsami::KendiSurecleri,
+            ..Default::default()
+        };
+        let olcum = Olcum { zaman_ms: 7, gpular: vec![Gpu::default()], ..Default::default() };
+        let satir = AjanSatiri { ajan: AjanOlcumu { olcum, ..Default::default() }, ..Default::default() };
+        let yeni = TamSatir { satir, gpu_ekleri: vec![ek] };
+        let metin = serde_json::to_string(&yeni).unwrap();
+        assert!(metin.contains(r#""kullanim_kapsami":"kendi_surecleri""#), "{metin}");
+        assert_eq!(serde_json::from_str::<TamSatir>(&metin).unwrap(), yeni);
+        assert_eq!(serde_json::from_str::<AjanSatiri>(&metin).unwrap(), yeni.satir);
+        assert_eq!(serde_json::from_str::<Olcum>(&metin).unwrap(), yeni.satir.ajan.olcum);
+        let eski: TamSatir = serde_json::from_str(r#"{"zaman_ms": 7, "gpular": [{}]}"#).unwrap();
+        assert_eq!((eski.satir.ajan.olcum.gpular.len(), eski.gpu_ekleri.len()), (1, 0));
+        let bilinmeyen: GpuEki = serde_json::from_str(r#"{"satici": "yeni", "kullanim_kapsami": "x"}"#).unwrap();
+        assert_eq!((bilinmeyen.satici, bilinmeyen.kullanim_kapsami), (GpuSatici::Bilinmiyor, KullanimKapsami::KendiSurecleri));
     }
 
     #[test]
