@@ -30,9 +30,9 @@ const UYARI_RENGI: [u8; 3] = [0xFF, 0xB0, 0x20];
 const KRITIK_RENGI: [u8; 3] = [0xFF, 0x4D, 0x4D];
 
 /// Biçimi doldurur; bilinmeyen değer "–" olur.
-fn yazi(bicim: &str, o: &Olcum) -> String {
+fn yazi(bicim: &str, o: &Olcum, gpu: usize) -> String {
     let sayi = |d: Option<f32>| d.map_or_else(|| "–".to_owned(), |d| format!("{d:.0}"));
-    let gpu = o.gpular.first();
+    let gpu = o.gpular.get(gpu);
     bicim
         .replace("{cpu}", &sayi(cpu_kullanimi(o)))
         .replace("{cpu_sicaklik}", &sayi(o.cpu.sicaklik_c))
@@ -80,18 +80,19 @@ impl Gosterge {
         Gosterge { yazi, aciklama, renk, doluluk: simge::basamak(kullanim) }
     }
 
-    fn cpu(m: &Metin, a: &Ayar, o: &Olcum) -> Self {
+    fn cpu(m: &Metin, a: &Ayar, o: &Olcum, gpu: usize) -> Self {
         let c = o.cpu.sicaklik_c;
         let renk = renk_sec(c, a.cpu_rengi, a.cpu_sicaklik_uyari_c, a.cpu_sicaklik_kritik_c);
-        Self::yeni(m, m.sayfa_cpu, yazi(&a.cpu_bicimi, o), cpu_kullanimi(o), c, renk)
+        Self::yeni(m, m.sayfa_cpu, yazi(&a.cpu_bicimi, o, gpu), cpu_kullanimi(o), c, renk)
     }
 
-    fn gpu(m: &Metin, a: &Ayar, o: &Olcum) -> Self {
-        let g = o.gpular.first();
+    /// `no`: gösterilen kartın `Olcum::gpular` içindeki sırası.
+    fn gpu(m: &Metin, a: &Ayar, o: &Olcum, no: usize) -> Self {
+        let g = o.gpular.get(no);
         let c = g.and_then(|g| g.sicaklik_c).map(|c| c as f32);
         let renk = renk_sec(c, a.gpu_rengi, a.gpu_sicaklik_uyari_c, a.gpu_sicaklik_kritik_c);
         let kullanim = g.and_then(|g| g.kullanim_yuzde).map(|k| k as f32);
-        Self::yeni(m, m.sayfa_gpu, yazi(&a.gpu_bicimi, o), kullanim, c, renk)
+        Self::yeni(m, m.sayfa_gpu, yazi(&a.gpu_bicimi, o, no), kullanim, c, renk)
     }
 }
 
@@ -284,11 +285,12 @@ impl UstBar {
     }
 
     /// Görünüm değişmediyse hiçbir şey yollanmaz.
-    pub fn guncelle(&mut self, ayar: &Ayar, o: &Olcum) {
+    /// `gpu_no`: üst barda gösterilecek kartın `Olcum::gpular` içindeki sırası.
+    pub fn guncelle(&mut self, ayar: &Ayar, o: &Olcum, gpu_no: usize) {
         // Sürücü sonradan yanıt vermezse öge kaybolmaz, değerler "–" olur.
         self.gpu_goruldu |= ayar.gpu_goster && !o.gpular.is_empty();
-        let cpu = Gosterge::cpu(self.metin, ayar, o);
-        let gpu = self.gpu_goruldu.then(|| Gosterge::gpu(self.metin, ayar, o));
+        let cpu = Gosterge::cpu(self.metin, ayar, o, gpu_no);
+        let gpu = self.gpu_goruldu.then(|| Gosterge::gpu(self.metin, ayar, o, gpu_no));
         let degerler = if self.panel.var_mi() {
             Degerler::default()
         } else {
@@ -481,8 +483,18 @@ mod testler {
     #[test]
     fn yazi_doldurulur() {
         let bicim = "CPU %{cpu} {cpu_sicaklik}°C G{gpu}/{gpu_sicaklik} R{ram} {bilinmez}";
-        assert_eq!(yazi(bicim, &Olcum::default()), "CPU %– –°C G–/– R– {bilinmez}");
-        assert_eq!(yazi(bicim, &ornek(70.0, None)), "CPU %37 70°C G100/– R25 {bilinmez}");
+        assert_eq!(yazi(bicim, &Olcum::default(), 0), "CPU %– –°C G–/– R– {bilinmez}");
+        assert_eq!(yazi(bicim, &ornek(70.0, None), 0), "CPU %37 70°C G100/– R25 {bilinmez}");
+    }
+
+    #[test]
+    fn secilen_kart_gosterilir() {
+        let mut o = ornek(70.0, Some(60));
+        o.gpular.push(Gpu { kullanim_yuzde: Some(7), ..Default::default() });
+        let a = Ayar::metinden("");
+        assert_eq!(yazi("{gpu}/{gpu_sicaklik}", &o, 1), "7/–");
+        assert_eq!(Gosterge::gpu(&TR, &a, &o, 1).renk, a.gpu_rengi);
+        assert!(yazi(&a.gpu_bicimi, &o, 9).contains('–'));
     }
 
     /// Görünen satırlar: (yazı, tıklanır mı).
@@ -499,7 +511,7 @@ mod testler {
         let g = GeciciKlasor::yeni();
         let ajan = g.yol().join("sysblackbox-agent");
         let (a, o) = (Ayar::metinden(""), ornek(70.0, Some(60)));
-        let (cpu, gpu) = (Gosterge::cpu(&TR, &a, &o), Gosterge::gpu(&TR, &a, &o));
+        let (cpu, gpu) = (Gosterge::cpu(&TR, &a, &o, 0), Gosterge::gpu(&TR, &a, &o, 0));
         let degerler =
             |t: Option<&str>| Degerler { satirlar: satirlar(&TR, &o, &cpu, Some(&gpu)), teshis: t.map(str::to_owned) };
         let mut oge = Oge {
@@ -540,7 +552,7 @@ mod testler {
     #[test]
     fn olculemeyen_deger_uydurulmaz() {
         let (a, o) = (Ayar::metinden(""), Olcum::default());
-        let s = satirlar(&EN, &o, &Gosterge::cpu(&EN, &a, &o), None);
+        let s = satirlar(&EN, &o, &Gosterge::cpu(&EN, &a, &o, 0), None);
         assert_eq!(s, ["Processor: usage unknown, temperature unknown", "Memory: usage unknown"]);
     }
 
@@ -557,7 +569,7 @@ mod testler {
             no += 1;
             let disk_baski = Some(ortak::kayit::Deger::tek(disk));
             u.kayit_ekle(&Olcumler { zaman_ms: no * 10_000, sure_ms: 10_000, disk_baski, ..Default::default() }, &a.teshis);
-            u.guncelle(&a, &ornek(50.0, None));
+            u.guncelle(&a, &ornek(50.0, None), 0);
             al.try_iter().last().map(|g| g.degerler.teshis)
         };
         (0..3).for_each(|_| drop(ekle(&mut u, 80.0)));
@@ -574,7 +586,7 @@ mod testler {
     #[test]
     fn renk_esiklere_gore() {
         let a = Ayar::metinden("");
-        let renkler = |c, g| (Gosterge::cpu(&TR, &a, &ornek(c, Some(g))).renk, Gosterge::gpu(&TR, &a, &ornek(c, Some(g))).renk);
+        let renkler = |c, g| (Gosterge::cpu(&TR, &a, &ornek(c, Some(g)), 0).renk, Gosterge::gpu(&TR, &a, &ornek(c, Some(g)), 0).renk);
         assert_eq!(renkler(79.0, 74), (a.cpu_rengi, a.gpu_rengi));
         assert_eq!(renkler(80.0, 75), (UYARI_RENGI, UYARI_RENGI));
         assert_eq!(renkler(95.0, 87), (KRITIK_RENGI, KRITIK_RENGI));
@@ -584,9 +596,9 @@ mod testler {
     #[test]
     fn ekran_okuyucu_metni() {
         let a = Ayar::metinden("");
-        assert_eq!(Gosterge::cpu(&TR, &a, &ornek(70.0, None)).aciklama, "İşlemci: kullanım %37, sıcaklık 70 derece");
+        assert_eq!(Gosterge::cpu(&TR, &a, &ornek(70.0, None), 0).aciklama, "İşlemci: kullanım %37, sıcaklık 70 derece");
         assert_eq!(
-            Gosterge::gpu(&EN, &a, &Olcum::default()).aciklama,
+            Gosterge::gpu(&EN, &a, &Olcum::default(), 0).aciklama,
             "Graphics: usage unknown, temperature unknown"
         );
     }

@@ -57,16 +57,16 @@ impl Toplayici {
     }
 }
 
-fn metin(yol: impl AsRef<Path>) -> Option<String> {
+pub(crate) fn metin(yol: impl AsRef<Path>) -> Option<String> {
     std::fs::read_to_string(yol).ok()
 }
 
-fn sayi<T: FromStr>(yol: impl AsRef<Path>) -> Option<T> {
+pub(crate) fn sayi<T: FromStr>(yol: impl AsRef<Path>) -> Option<T> {
     metin(yol)?.trim().parse().ok()
 }
 
 /// hwmon sıcaklığı bin kat verir. Bozuk algılayıcının uç değerleri atılır.
-fn sicaklik(yol: &Path) -> Option<f32> {
+pub(crate) fn sicaklik(yol: &Path) -> Option<f32> {
     let c = sayi::<i32>(yol)? as f32 / 1000.0;
     (-40.0..=150.0).contains(&c).then_some(c)
 }

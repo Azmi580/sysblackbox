@@ -44,10 +44,17 @@ fn devirler(fanlar: &[(PathBuf, Fan)]) -> Vec<Fan> {
         .collect()
 }
 
+/// Boşta uyuyabilen ekran kartının fanını sık okumak kartı uyanık tutar; onu ekran kartı okuması verir.
+fn uyuyabilen_kart(aygit: &Path) -> bool {
+    metin(aygit.join("class")).is_some_and(|s| s.starts_with("0x03"))
+        && metin(aygit.join("power/control")).is_some_and(|k| k.trim() == "auto")
+}
+
 fn bul(kok: &Path) -> Vec<(PathBuf, Fan)> {
     let klasor = |k: &Path| std::fs::read_dir(k).into_iter().flatten().flatten();
     let ad = |yol: PathBuf| metin(yol).map(|m| temiz_ad(m.trim(), EN_UZUN_AD)).filter(|a| !a.is_empty());
     let mut fanlar: Vec<(PathBuf, Fan)> = klasor(kok)
+        .filter(|h| !uyuyabilen_kart(&h.path().join("device")))
         .flat_map(|h| klasor(&h.path()).map(move |d| (h.path(), d)))
         .filter_map(|(h, d)| {
             let dosya = d.file_name();
@@ -88,6 +95,12 @@ mod testler {
         yaz("hwmon3", "temp1_input", "40000\n");
         yaz("hwmon1", "name", "coretemp\n");
         yaz("hwmon1", "temp1_input", "40000\n");
+        // Uyuyabilen ekran kartı burada okunmaz.
+        yaz("hwmon5", "name", "amdgpu\n");
+        yaz("hwmon5", "fan1_input", "900\n");
+        std::fs::create_dir_all(g.yol().join("hwmon5/device/power")).unwrap();
+        yaz("hwmon5", "device/class", "0x030000\n");
+        yaz("hwmon5", "device/power/control", "auto\n");
         let fanlar = bul(g.yol());
         let fan = |no, etiket: Option<&str>, devir| Fan {
             aygit: "thinkpad".into(),

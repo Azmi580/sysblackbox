@@ -19,6 +19,7 @@ type AygitMetin = unsafe extern "C" fn(Aygit, *mut c_char, c_uint) -> c_int;
 type AygitKullanim = unsafe extern "C" fn(Aygit, *mut Kullanim) -> c_int;
 type AygitBellek2 = unsafe extern "C" fn(Aygit, *mut Bellek2) -> c_int;
 type AygitBellek1 = unsafe extern "C" fn(Aygit, *mut Bellek1) -> c_int;
+type AygitPci = unsafe extern "C" fn(Aygit, *mut Pci) -> c_int;
 type AygitIslemler = unsafe extern "C" fn(Aygit, *mut c_uint, *mut Islem) -> c_int;
 
 const SICAKLIK_GPU: c_uint = 0;
@@ -56,6 +57,19 @@ struct Bellek2 {
     ayrilmis: c_ulonglong,
     bos: c_ulonglong,
     dolu: c_ulonglong,
+}
+
+/// nvmlPciInfo_t (v3)
+#[repr(C)]
+#[derive(Default)]
+struct Pci {
+    eski_adres: [u8; 16],
+    alan: c_uint,
+    yol: c_uint,
+    aygit: c_uint,
+    kimlik: c_uint,
+    alt_kimlik: c_uint,
+    adres: [u8; 32],
 }
 
 #[repr(C)]
@@ -111,6 +125,8 @@ pub struct Nvml {
     kayip: Cell<bool>,
     /// Aygıt ve çalışırken değişmeyen bilgileri (ad, mimari, üst sınırlar).
     aygitlar: Vec<(Aygit, Gpu)>,
+    /// `aygitlar` ile aynı sırada, ör. `0000:01:00.0`; sürücü vermiyorsa `None`.
+    adresler: Vec<Option<String>>,
 }
 
 /// Adı verilen işlevi bulur.
@@ -146,10 +162,11 @@ impl Nvml {
 
     fn baslat(k: *mut c_void, baslat: Baslat, adet: Adet, tutamac: TutamacAl) -> Yukleme<Self> {
         // SAFETY: bu bloktaki her tür, nvml.h'deki aynı adlı işlevin imzasıdır.
-        let (surucu, ad, mimari, esik, en_cok_saat, f) = unsafe {
+        let (surucu, ad, pci, mimari, esik, en_cok_saat, f) = unsafe {
             (
                 sembol::<unsafe extern "C" fn(*mut c_char, c_uint) -> c_int>(k, c"nvmlSystemGetDriverVersion"),
                 sembol::<AygitMetin>(k, c"nvmlDeviceGetName"),
+                sembol::<AygitPci>(k, c"nvmlDeviceGetPciInfo_v3"),
                 sembol::<AygitSayi>(k, c"nvmlDeviceGetArchitecture"),
                 sembol::<AygitSecimSayi>(k, c"nvmlDeviceGetTemperatureThreshold"),
                 sembol::<AygitSecimSayi>(k, c"nvmlDeviceGetMaxClockInfo"),
@@ -208,40 +225,58 @@ impl Nvml {
                 Some((a, sabit))
             })
             .collect();
+        let adresler = aygitlar.iter().map(|(a, _)| adres_oku(pci, *a)).collect();
         let eksik = sayi == 0 || aygitlar.len() < sayi as usize;
-        Yukleme::Tamam { surucu: Nvml { f, kayip: Cell::new(false), aygitlar }, eksik }
+        Yukleme::Tamam { surucu: Nvml { f, kayip: Cell::new(false), aygitlar, adresler }, eksik }
     }
 
-    /// Bütün GPU'ları okur. İşlem adları boş gelir.
-    pub fn oku(&self) -> Vec<(Gpu, Option<GpuKisitlama>)> {
-        self.aygitlar.iter().map(|(a, sabit)| self.aygit_oku(*a, sabit.clone())).collect()
+    /// Kartların PCI adresleri; öbür okumalar da bu sıradadır.
+    pub fn adresler(&self) -> &[Option<String>] {
+        &self.adresler
+    }
+
+    /// Bütün GPU'ları okur. İşlem adları boş gelir. `uykuda` olan karta sorulmaz: soru onu uyandırır.
+    pub fn oku(&self, uykuda: &[bool]) -> Vec<(Gpu, Option<GpuKisitlama>)> {
+        self.uyaniklar(uykuda)
+            .map(|(a, sabit, uykuda)| if uykuda { (sabit.clone(), None) } else { self.aygit_oku(a, sabit.clone()) })
+            .collect()
+    }
+
+    fn uyaniklar<'a>(&'a self, uykuda: &'a [bool]) -> impl Iterator<Item = (Aygit, &'a Gpu, bool)> {
+        self.aygitlar.iter().enumerate().map(|(i, (a, sabit))| (*a, sabit, uykuda.get(i).copied().unwrap_or(false)))
     }
 
     /// Üst bar yazısının ve kara kutunun sık kullandığı ucuz alanlar; öbürleri boş kalır.
-    pub fn hafif_oku(&self) -> Vec<Gpu> {
-        self.aygitlar
-            .iter()
-            .map(|(a, sabit)| Gpu {
-                kullanim_yuzde: self.kullanim_oku(*a).map(|k| k.gpu),
-                sicaklik_c: secimli_oku(self.f.sicaklik, *a, SICAKLIK_GPU),
-                vram_kullanilan: self.bellek_oku(*a).map(|b| b.1),
-                ..sabit.clone()
+    pub fn hafif_oku(&self, uykuda: &[bool]) -> Vec<Gpu> {
+        self.uyaniklar(uykuda)
+            .map(|(a, sabit, uykuda)| {
+                if uykuda {
+                    return sabit.clone();
+                }
+                Gpu {
+                    kullanim_yuzde: self.kullanim_oku(a).map(|k| k.gpu),
+                    sicaklik_c: secimli_oku(self.f.sicaklik, a, SICAKLIK_GPU),
+                    vram_kullanilan: self.bellek_oku(a).map(|b| b.1),
+                    ..sabit.clone()
+                }
             })
             .collect()
     }
 
     /// Kara kutu için güç ve kısıtlama. Güç sorgusu yaklaşık 6 ms, kısıtlama 25 ms CPU harcar; bu yüzden
     /// seyrek çağrılır. Kısıtlamaya yalnız kart en az `esik_yuzde` doluyken bakılır.
-    pub fn guc_oku(&self, esik_yuzde: u32) -> Vec<GucDurumu> {
-        self.aygitlar
-            .iter()
-            .map(|(a, _)| {
-                let yuklu = self.kullanim_oku(*a).is_some_and(|k| k.gpu >= esik_yuzde);
+    pub fn guc_oku(&self, esik_yuzde: u32, uykuda: &[bool]) -> Vec<GucDurumu> {
+        self.uyaniklar(uykuda)
+            .map(|(a, _, uykuda)| {
+                if uykuda {
+                    return GucDurumu::default();
+                }
+                let yuklu = self.kullanim_oku(a).is_some_and(|k| k.gpu >= esik_yuzde);
                 let watt = |mw: u32| mw as f32 / 1000.0;
                 GucDurumu {
-                    guc_w: sayi_oku(self.f.guc, *a).map(watt),
-                    guc_siniri_w: sayi_oku(self.f.guc_siniri, *a).map(watt),
-                    kisitlama: yuklu.then(|| self.kisitlama_bitleri(*a).map(kisitlama_sec)).flatten(),
+                    guc_w: sayi_oku(self.f.guc, a).map(watt),
+                    guc_siniri_w: sayi_oku(self.f.guc_siniri, a).map(watt),
+                    kisitlama: yuklu.then(|| self.kisitlama_bitleri(a).map(kisitlama_sec)).flatten(),
                 }
             })
             .collect()
@@ -349,6 +384,13 @@ fn kayip_mi(kod: c_int) -> bool {
     matches!(kod, HATA_BASLATILMADI | HATA_SURUCU_YUKLU_DEGIL | HATA_KART_KAYIP)
 }
 
+/// `/sys` altındaki adla aynı biçim; ekran kartı işlevi hep `.0`dır.
+fn adres_oku(f: Option<AygitPci>, a: Aygit) -> Option<String> {
+    let mut p = Pci::default();
+    // SAFETY: a geçerli tutamaç, p nvmlPciInfo_t ile aynı yapıda.
+    (unsafe { f?(a, &mut p) } == 0).then(|| format!("{:04x}:{:02x}:{:02x}.0", p.alan, p.yol, p.aygit))
+}
+
 fn sayi_oku(f: Option<AygitSayi>, a: Aygit) -> Option<u32> {
     let mut d = 0;
     // SAFETY: a geçerli tutamaç, d yazılabilir bir u32.
@@ -393,7 +435,7 @@ fn mimari_adi(no: u32) -> Option<&'static str> {
 }
 
 /// "GPU boşta" (bit 0) kısıtlama sayılmaz.
-fn kisitlama_adlari(bitler: u64) -> Vec<String> {
+pub fn kisitlama_adlari(bitler: u64) -> Vec<String> {
     [
         (0x2, "Uygulama saat ayarı"),
         (0x4, "Güç sınırı"),
@@ -424,6 +466,7 @@ mod testler {
         assert_eq!(size_of::<Islem>(), 24);
         assert_eq!(size_of::<Bellek1>(), 24);
         assert_eq!(size_of::<Bellek2>(), 40);
+        assert_eq!(size_of::<Pci>(), 68);
     }
 
     #[test]

@@ -1,24 +1,42 @@
-//! NVIDIA okuması ayrı iş parçacığında döner: PCIe sorgusu 40 ms beklettiği için ana döngüye girmez.
+//! Ekran kartı okuması ayrı iş parçacığında döner: NVML'in PCIe sorgusu 40 ms beklettiği için ana döngüye girmez.
+//!
+//! Kartları `/sys/class/drm` verir. NVIDIA'nın değerleri NVML'den, öbürlerininki `/sys` ve `/proc`tan gelir;
+//! aynı kart PCI adresiyle eşlenir. Uyuyan karta hiçbir şey sorulmaz.
 //!
 //! NVML yaklaşık 25 MB bellek ister, tam okuma tek başına %1'e yakın CPU tüketir ve sık sorgu
 //! dizüstünde GPU'yu uyanık tutabilir. Bu yüzden yalnız gereken kadar okunur.
 
+mod fdinfo;
+mod kart;
+mod sysfs;
+
 use crate::ham::nvml::{GucDurumu, Nvml, Yukleme};
-use ortak::ayar::KaraKutuAyari;
-use ortak::olcum::{Gpu, GpuKisitlama};
+use crate::toplayici::metin;
+use fdinfo::{FdOkuyucu, KartKullanimi};
+use kart::{Kart, Kesif};
+use ortak::ayar::{Ayar, GpuSecimi, KaraKutuAyari};
+use ortak::kayit::temiz_ad;
+use ortak::olcum::{Gpu, GpuEki, GpuIslem, GpuIslemEki, GpuKisitlama, GpuSatici, KullanimKapsami};
+use std::collections::HashMap;
+use std::path::Path;
 use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-/// Sürücü yanıt vermediyse ya da kart eksikse yeniden bakma aralığı.
+/// Bir kartta gösterilen en çok süreç; en çok kullananlar kalır.
+const EN_COK_ISLEM: usize = 32;
+const EN_UZUN_ISLEM_ADI: usize = 64;
+/// `--bir-kez`: süreç kullanımı iki okuma ister.
+const IKI_OKUMA_ARASI: Duration = Duration::from_millis(500);
+/// Sürücü yanıt vermediyse ya da kart eksikse yeniden bakma aralığı. Yeni kart da bu aralıkla aranır.
 const YENIDEN_DENEME: Duration = Duration::from_secs(60);
 /// Kapanışta sürücü yanıt vermezse en çok bu kadar beklenir.
 const KAPANIS_BEKLEMESI: Duration = Duration::from_millis(500);
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Derinlik {
-    /// GPU değerini kimse göstermiyor; NVML açılmaz.
+    /// GPU değerini kimse göstermiyor; hiçbir kart okunmaz.
     Kapali,
     /// Üst bar için yalnız kullanım ve sıcaklık.
     Hafif,
@@ -29,7 +47,7 @@ pub enum Derinlik {
 }
 
 impl Derinlik {
-    /// Kara kutu tek başına NVML'i açtırmaz: üst barda gösterilmeyen kart yalnız pencere açıkken kaydedilir.
+    /// Kara kutu tek başına NVML'i açtırmaz: üst barda gösterilmeyen NVIDIA yalnız pencere açıkken kaydedilir.
     pub fn sec(pencere_bagli: bool, ust_barda: bool, kayit: bool) -> Self {
         match (pencere_bagli, ust_barda, kayit) {
             (true, _, _) => Derinlik::Tam,
@@ -43,7 +61,8 @@ impl Derinlik {
 #[derive(Debug, Clone, Default)]
 pub struct Okuma {
     pub gpular: Vec<Gpu>,
-    /// `gpular` ile aynı sırada.
+    /// Bu ikisi `gpular` ile aynı sıradadır.
+    pub ekler: Vec<GpuEki>,
     pub kisitlama: Vec<Option<GpuKisitlama>>,
 }
 
@@ -52,7 +71,7 @@ enum Durum {
     /// Henüz okunmadı ya da okuma kapalı.
     #[default]
     Bilinmiyor,
-    /// Sürücü şu an yok.
+    /// Kart yok.
     Yok,
     Okundu(Instant, Okuma),
 }
@@ -68,13 +87,14 @@ pub struct GpuOkuyucu {
 }
 
 impl GpuOkuyucu {
-    pub fn baslat(aralik: Duration, ayar: &KaraKutuAyari) -> Self {
+    pub fn baslat(ayar: &Ayar) -> Self {
+        let aralik = Duration::from_millis(ayar.gpu_yenileme_ms);
         let son = SonOkuma::default();
         let (kanal, al) = channel();
         let hedef = son.clone();
-        let guc = SeyrekGuc::yeni(ayar);
+        let ayar = OkumaAyari::yeni(ayar);
         let is_parcacigi =
-            std::thread::Builder::new().name("gpu".into()).spawn(move || dongu(&hedef, aralik, guc, &al)).ok();
+            std::thread::Builder::new().name("gpu".into()).spawn(move || dongu(&hedef, aralik, ayar, &al)).ok();
         GpuOkuyucu { son, aralik, derinlik: Derinlik::Kapali, kanal: Some(kanal), is_parcacigi }
     }
 
@@ -152,14 +172,14 @@ impl<S> Baglanti<S> {
     }
 }
 
-fn dongu(hedef: &Mutex<Durum>, aralik: Duration, mut guc: SeyrekGuc, al: &Receiver<Derinlik>) {
+fn dongu(hedef: &Mutex<Durum>, aralik: Duration, ayar: OkumaAyari, al: &Receiver<Derinlik>) {
     let yaz = |d| *hedef.lock().unwrap_or_else(|z| z.into_inner()) = d;
-    let mut baglanti = Baglanti::yeni(Nvml::yukle, Instant::now());
+    let mut kartlar = Kartlar::yeni(Path::new("/"), ayar);
     let mut derinlik = Derinlik::Kapali;
     loop {
         // Kapalıyken yeni derinlik gelene kadar uyunur; NVML bırakılınca GPU da uyuyabilir.
         let gelen = if derinlik == Derinlik::Kapali {
-            baglanti.birak(Instant::now());
+            kartlar.birak(Instant::now());
             yaz(Durum::Bilinmiyor);
             al.recv().map_err(|_| RecvTimeoutError::Disconnected)
         } else {
@@ -173,25 +193,272 @@ fn dongu(hedef: &Mutex<Durum>, aralik: Duration, mut guc: SeyrekGuc, al: &Receiv
         if derinlik == Derinlik::Kapali {
             continue;
         }
-        let Some(n) = baglanti.al(Instant::now()) else {
-            yaz(Durum::Yok);
-            if baglanti.hic_yok {
-                return;
-            }
-            continue;
-        };
+        let okuma = kartlar.oku(derinlik, Instant::now());
+        yaz(if okuma.gpular.is_empty() { Durum::Yok } else { Durum::Okundu(Instant::now(), okuma) });
+    }
+}
+
+#[derive(Clone)]
+struct OkumaAyari {
+    secim: GpuSecimi,
+    /// Süreç listesinin gezilme aralığı.
+    tarama: Duration,
+    /// Boştaki harici kartın pencere kapalıyken okunma aralığı.
+    uyku_firsati: Duration,
+    kutu: KaraKutuAyari,
+}
+
+impl OkumaAyari {
+    fn yeni(a: &Ayar) -> Self {
+        OkumaAyari {
+            secim: a.gpu_secimi,
+            tarama: Duration::from_secs(a.gpu_tarama_sn),
+            uyku_firsati: Duration::from_secs(a.gpu_uyku_firsati_sn),
+            kutu: a.kara_kutu.clone(),
+        }
+    }
+}
+
+/// Bir kartın sonucu.
+#[derive(Clone)]
+struct Sonuc {
+    gpu: Gpu,
+    ek: GpuEki,
+    kisitlama: Option<GpuKisitlama>,
+}
+
+/// Bütün satıcıların kartları ve okuma durumları.
+struct Kartlar {
+    kok: std::path::PathBuf,
+    ayar: OkumaAyari,
+    kesif: Kesif,
+    kartlar: Vec<Kart>,
+    son_kesif: Option<Instant>,
+    nvml: Baglanti<Nvml>,
+    guc: SeyrekGuc,
+    /// NVML'in verdiği değişmeyen bilgiler. Kart uyurken ya da NVML kapalıyken adı değişmesin diye saklanır.
+    nvml_sabit: HashMap<String, Gpu>,
+    fd: FdOkuyucu,
+    son_tarama: Option<Instant>,
+    surecler: HashMap<String, KartKullanimi>,
+    /// Uyuyabilsin diye seyrek okunan boştaki kartların son değeri.
+    bostaki: HashMap<String, (Instant, Sonuc)>,
+}
+
+impl Kartlar {
+    fn yeni(kok: &Path, ayar: OkumaAyari) -> Self {
+        Kartlar {
+            kok: kok.to_owned(),
+            kesif: Kesif::yeni(kok),
+            kartlar: Vec::new(),
+            son_kesif: None,
+            nvml: Baglanti::yeni(Nvml::yukle, Instant::now()),
+            guc: SeyrekGuc::yeni(&ayar.kutu),
+            nvml_sabit: HashMap::new(),
+            fd: FdOkuyucu::yeni(kok),
+            son_tarama: None,
+            surecler: HashMap::new(),
+            bostaki: HashMap::new(),
+            ayar,
+        }
+    }
+
+    fn birak(&mut self, simdi: Instant) {
+        self.nvml.birak(simdi);
+        self.surecler.clear();
+        self.son_tarama = None;
+        self.bostaki.clear();
+    }
+
+    fn oku(&mut self, derinlik: Derinlik, simdi: Instant) -> Okuma {
+        if self.son_kesif.is_none_or(|s| simdi >= s + YENIDEN_DENEME) {
+            self.kartlar = self.kesif.bul();
+            self.son_kesif = Some(simdi);
+        }
+        let uykuda: Vec<bool> = self.kartlar.iter().map(Kart::uykuda).collect();
+        let taslak: Vec<GpuEki> = self.kartlar.iter().map(|k| k.bos(false).1).collect();
+        let secilen = self.ayar.secim.sec(&taslak);
+
+        let mut nvidia = self.nvidia_oku(derinlik, taslak.get(secilen), simdi);
+        let mut sonuclar: Vec<Sonuc> = Vec::new();
+        for (k, uykuda) in self.kartlar.iter().zip(&uykuda) {
+            sonuclar.push(if k.nvml_mi() {
+                let bulunan = nvidia.iter().position(|(pci, _)| *pci == k.pci).map(|i| nvidia.remove(i).1);
+                bulunan.unwrap_or_else(|| {
+                    let (bos, ek) = k.bos(*uykuda);
+                    Sonuc { gpu: self.nvml_sabit.get(&k.pci).cloned().unwrap_or(bos), ek, kisitlama: None }
+                })
+            } else if *uykuda {
+                self.bostaki.remove(&k.pci);
+                let (gpu, ek) = k.bos(true);
+                Sonuc { gpu, ek, kisitlama: None }
+            } else {
+                kart_oku(k, derinlik, &mut self.bostaki, self.ayar.uyku_firsati, simdi)
+            });
+        }
+        // DRM klasöründe görünmeyen NVIDIA (nvidia-drm yüklü değil).
+        sonuclar.extend(nvidia.into_iter().map(|(_, s)| s));
+        self.surecleri_ekle(&mut sonuclar, derinlik, secilen, simdi);
+        sonuclar.sort_by(|a, b| (a.ek.paylasimli, &a.ek.pci).cmp(&(b.ek.paylasimli, &b.ek.pci)));
+
+        let mut okuma = Okuma::default();
+        for s in sonuclar {
+            okuma.gpular.push(s.gpu);
+            okuma.ekler.push(s.ek);
+            okuma.kisitlama.push(s.kisitlama);
+        }
+        okuma
+    }
+
+    /// NVML yalnız pencere açıkken ya da üst barda NVIDIA gösteriliyorken açılır. Bütün NVIDIA kartlar
+    /// uyuyorken de açılmaz: açılış onları uyandırır.
+    fn nvidia_oku(&mut self, derinlik: Derinlik, secilen: Option<&GpuEki>, simdi: Instant) -> Vec<(String, Sonuc)> {
+        let aygitlar = kart::nvidia_aygitlari(&self.kok);
+        let gerekli = derinlik == Derinlik::Tam || secilen.is_none_or(|s| s.satici == GpuSatici::Nvidia);
+        if !gerekli || aygitlar.is_empty() {
+            self.nvml.birak(simdi);
+            return Vec::new();
+        }
+        if self.nvml.surucu.is_none() && aygitlar.iter().all(|a| kart::uykuda(a)) {
+            return Vec::new();
+        }
+        let Some(n) = self.nvml.al(simdi) else { return Vec::new() };
+        // Adres bilinmiyorsa sıra aynıdır: ikisi de PCI sırasıdır.
+        let mut drm = self.kartlar.iter().filter(|k| k.nvml_mi());
+        let adresler: Vec<String> = n
+            .adresler()
+            .iter()
+            .map(|a| {
+                let sirali = drm.next();
+                a.clone().or_else(|| sirali.map(|k| k.pci.clone())).unwrap_or_default()
+            })
+            .collect();
+        let uykuda: Vec<bool> =
+            adresler.iter().map(|a| kart::uykuda(&self.kok.join("sys/bus/pci/devices").join(a))).collect();
         let okuma = match derinlik {
-            Derinlik::Tam => tam_oku(n),
-            Derinlik::Kayit => guc.ekle(n.hafif_oku(), Instant::now(), |esik| n.guc_oku(esik)),
-            _ => Okuma { gpular: n.hafif_oku(), kisitlama: Vec::new() },
+            Derinlik::Tam => tam_oku(n, &uykuda),
+            Derinlik::Kayit => self.guc.ekle(n.hafif_oku(&uykuda), simdi, |esik| n.guc_oku(esik, &uykuda)),
+            _ => Okuma { gpular: n.hafif_oku(&uykuda), ..Default::default() },
         };
         if n.kayip() {
             // Kart çıkarıldı ya da sürücü yenilendi; tutamaçlar sonraki turda yeniden alınır.
-            yaz(Durum::Yok);
-            baglanti.birak(Instant::now());
-        } else {
-            yaz(Durum::Okundu(Instant::now(), okuma));
+            self.nvml.birak(simdi);
+            return Vec::new();
         }
+        let mut sonuclar = Vec::new();
+        for (i, (mut gpu, pci)) in okuma.gpular.into_iter().zip(adresler).enumerate() {
+            let mut kisitlama = okuma.kisitlama.get(i).copied().flatten();
+            if uykuda[i] {
+                // Seyrek okunan eski güç değeri uyuyan kartta gösterilmez.
+                (gpu.guc_w, gpu.guc_siniri_w, kisitlama) = (None, None, None);
+            }
+            self.nvml_sabit.insert(pci.clone(), degismeyenler(&gpu));
+            let ek = GpuEki {
+                satici: GpuSatici::Nvidia,
+                uykuda: uykuda[i],
+                pci: pci.clone(),
+                cekirdek_surucusu: Some("nvidia".into()),
+                ..Default::default()
+            };
+            sonuclar.push((pci, Sonuc { gpu, ek, kisitlama }));
+        }
+        sonuclar
+    }
+
+    /// Pencere açıkken bütün kartların süreçleri; kapalıyken yalnız kullanımını başka yoldan vermeyen kartlar.
+    fn surecleri_ekle(&mut self, sonuclar: &mut [Sonuc], derinlik: Derinlik, secilen: usize, simdi: Instant) {
+        let tam = derinlik == Derinlik::Tam;
+        // `sonuclar` burada `kartlar` ile aynı sıradadır.
+        let mut dugumler: HashMap<String, String> = HashMap::new();
+        for (i, (k, s)) in self.kartlar.iter().zip(sonuclar.iter()).enumerate() {
+            let gerekli = tam || (s.gpu.kullanim_yuzde.is_none() && (derinlik == Derinlik::Kayit || i == secilen));
+            if gerekli && !k.nvml_mi() && !s.ek.uykuda {
+                dugumler.extend(k.dugumler.iter().map(|d| (d.clone(), k.pci.clone())));
+            }
+        }
+        if dugumler.is_empty() {
+            self.surecler.clear();
+            self.son_tarama = None;
+            return;
+        }
+        // Taramalar biraz erken de olabilir: okuma aralığı tarama aralığını tam bölmeyebilir.
+        let ara = self.son_tarama.is_none_or(|s| simdi + Duration::from_millis(100) >= s + self.ayar.tarama);
+        if ara || tam {
+            self.surecler = self.fd.oku(&dugumler, ara, simdi);
+        }
+        if ara {
+            self.son_tarama = Some(simdi);
+        }
+        for s in sonuclar {
+            if let Some(k) = self.surecler.get(&s.ek.pci) {
+                kullanimi_ekle(s, k, tam);
+            }
+        }
+    }
+}
+
+/// NVML'in ad ve üst sınır gibi kart açıkken değişmeyen alanları.
+fn degismeyenler(g: &Gpu) -> Gpu {
+    Gpu {
+        ad: g.ad.clone(),
+        mimari: g.mimari.clone(),
+        surucu: g.surucu.clone(),
+        yavaslama_sicakligi_c: g.yavaslama_sicakligi_c,
+        cekirdek_en_cok_mhz: g.cekirdek_en_cok_mhz,
+        bellek_en_cok_mhz: g.bellek_en_cok_mhz,
+        ..Default::default()
+    }
+}
+
+/// Her okuma sürücünün uyku sayacını sıfırlar. Boşta duran ve uyuyabilen harici kart, pencere kapalıyken
+/// `firsat` aralığıyla okunur; arada son değeri gösterilir.
+fn kart_oku(
+    k: &Kart,
+    derinlik: Derinlik,
+    bostaki: &mut HashMap<String, (Instant, Sonuc)>,
+    firsat: Duration,
+    simdi: Instant,
+) -> Sonuc {
+    let seyrek = derinlik != Derinlik::Tam && !k.paylasimli && k.uyuyabilir();
+    if let Some((an, son)) = bostaki.get(&k.pci).filter(|_| seyrek) {
+        if simdi < *an + firsat {
+            return son.clone();
+        }
+    }
+    let d = sysfs::oku(k, derinlik == Derinlik::Tam);
+    let sonuc = Sonuc { gpu: d.gpu, ek: d.ek, kisitlama: d.kisitlama };
+    // Kullanımı bilinmeyen (Intel) kart da uyuyabilmeli.
+    if seyrek && sonuc.gpu.kullanim_yuzde.is_none_or(|y| y == 0) {
+        bostaki.insert(k.pci.clone(), (simdi, sonuc.clone()));
+    } else {
+        bostaki.remove(&k.pci);
+    }
+    sonuc
+}
+
+fn kullanimi_ekle(s: &mut Sonuc, k: &KartKullanimi, tam: bool) {
+    if s.gpu.kullanim_yuzde.is_none() {
+        s.gpu.kullanim_yuzde = k.yuzde();
+        s.ek.kullanim_kapsami = KullanimKapsami::KendiSurecleri;
+    }
+    if s.ek.paylasimli_kullanilan.is_none() {
+        s.ek.paylasimli_kullanilan = k.paylasimli();
+    }
+    if !tam {
+        return;
+    }
+    if s.ek.satici == GpuSatici::Amd {
+        s.gpu.kodlayici_yuzde = k.motor(&["enc", "enc_1"]);
+        s.gpu.cozucu_yuzde = k.motor(&["dec", "jpeg"]);
+    } else {
+        s.ek.video_yuzde = k.motor(&["video", "vcs"]);
+    }
+    let mut surecler: Vec<_> = k.surecler.iter().collect();
+    let boy = |s: &fdinfo::Surec| s.vram.unwrap_or(0).saturating_add(s.paylasimli.unwrap_or(0));
+    surecler.sort_by_key(|s| (std::cmp::Reverse((s.yuzde(), boy(s))), s.pid));
+    for p in surecler.into_iter().take(EN_COK_ISLEM) {
+        s.gpu.islemler.push(GpuIslem { pid: p.pid, ad: islem_adi(p.pid), vram: p.vram });
+        s.ek.islemler.push(GpuIslemEki { pid: p.pid, kullanim_yuzde: p.yuzde(), paylasimli_bellek: p.paylasimli });
     }
 }
 
@@ -217,29 +484,35 @@ impl SeyrekGuc {
         for (g, d) in gpular.iter_mut().zip(durumlar) {
             (g.guc_w, g.guc_siniri_w) = (d.guc_w, d.guc_siniri_w);
         }
-        Okuma { gpular, kisitlama: durumlar.iter().map(|d| d.kisitlama).collect() }
+        Okuma { gpular, kisitlama: durumlar.iter().map(|d| d.kisitlama).collect(), ..Default::default() }
     }
 }
 
-pub fn bir_kez() -> Okuma {
-    match Nvml::yukle() {
-        Yukleme::Tamam { surucu, .. } => tam_oku(&surucu),
-        _ => Okuma::default(),
-    }
+pub fn bir_kez(ayar: &Ayar) -> Okuma {
+    let ayar = OkumaAyari { tarama: Duration::ZERO, ..OkumaAyari::yeni(ayar) };
+    let mut kartlar = Kartlar::yeni(Path::new("/"), ayar);
+    kartlar.oku(Derinlik::Tam, Instant::now());
+    std::thread::sleep(IKI_OKUMA_ARASI);
+    kartlar.oku(Derinlik::Tam, Instant::now())
 }
 
-/// İşlem adı `comm` dosyasından gelir; parola içerebilen komut satırı okunmaz.
-fn tam_oku(nvml: &Nvml) -> Okuma {
-    let (mut gpular, kisitlama): (Vec<_>, Vec<_>) = nvml.oku().into_iter().unzip();
+fn tam_oku(nvml: &Nvml, uykuda: &[bool]) -> Okuma {
+    let (mut gpular, kisitlama): (Vec<_>, Vec<_>) = nvml.oku(uykuda).into_iter().unzip();
     for i in gpular.iter_mut().flat_map(|g: &mut Gpu| &mut g.islemler) {
-        let ham = std::fs::read(format!("/proc/{}/comm", i.pid)).unwrap_or_default();
-        i.ad = String::from_utf8_lossy(&ham).trim_end().to_owned();
+        i.ad = islem_adi(i.pid);
     }
-    Okuma { gpular, kisitlama }
+    Okuma { gpular, kisitlama, ..Default::default() }
+}
+
+/// Ad `comm` dosyasından gelir; parola içerebilen komut satırı okunmaz.
+fn islem_adi(pid: u32) -> String {
+    metin(format!("/proc/{pid}/comm")).map(|m| temiz_ad(m.trim_end(), EN_UZUN_ISLEM_ADI)).unwrap_or_default()
 }
 
 #[cfg(test)]
-mod testler {
+mod testler;
+#[cfg(test)]
+mod nvml_testleri {
     use super::*;
 
     #[test]

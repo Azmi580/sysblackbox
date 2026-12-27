@@ -20,7 +20,7 @@ mod gecici;
 
 use ham::sistem;
 use ortak::ayar::Ayar;
-use ortak::olcum::{AjanOlcumu, AjanSatiri, Olcum, Zorlanma};
+use ortak::olcum::{AjanOlcumu, AjanSatiri, GpuEki, Olcum, TamSatir, Zorlanma};
 use std::error::Error;
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -60,17 +60,18 @@ fn main() -> ExitCode {
 fn bir_kez() -> Result<(), Box<dyn Error>> {
     let mut t = Toplayici::yeni();
     std::thread::sleep(ILK_OLCUM_ARASI);
-    let ajan = birlestir(t.olc(), t.zorlanma(), gpu::bir_kez());
-    let olcum = AjanSatiri { ajan, ag: t.ag(), fanlar: t.fanlar() };
+    let (ajan, gpu_ekleri) = birlestir(t.olc(), t.zorlanma(), gpu::bir_kez(&Ayar::yukle()));
+    let olcum = TamSatir { satir: AjanSatiri { ajan, ag: t.ag(), fanlar: t.fanlar() }, gpu_ekleri };
     println!("{}", serde_json::to_string_pretty(&olcum)?);
     Ok(())
 }
 
-fn birlestir(olcum: Olcum, zorlanma: Zorlanma, gpu: gpu::Okuma) -> AjanOlcumu {
-    AjanOlcumu {
+fn birlestir(olcum: Olcum, zorlanma: Zorlanma, gpu: gpu::Okuma) -> (AjanOlcumu, Vec<GpuEki>) {
+    let ajan = AjanOlcumu {
         olcum: Olcum { gpular: gpu.gpular, ..olcum },
         zorlanma: Zorlanma { gpu_kisitlama: gpu.kisitlama, ..zorlanma },
-    }
+    };
+    (ajan, gpu.ekler)
 }
 
 fn calis(gecikmeli: bool) -> Result<(), Box<dyn Error>> {
@@ -100,15 +101,15 @@ fn calis(gecikmeli: bool) -> Result<(), Box<dyn Error>> {
     // Kara kutudan önce tanımlı: çıkışta önce kayıt diske yazılır, sonra köprünün kapanması beklenir.
     let mut ros;
     let mut toplayici = Toplayici::yeni();
-    let mut gpu = gpu::GpuOkuyucu::baslat(Duration::from_millis(ayar.gpu_yenileme_ms), &ayar.kara_kutu);
+    let mut gpu = gpu::GpuOkuyucu::baslat(&ayar);
     let mut ust_bar = ust_bar::UstBar::baslat(ajan_yolu)?;
     // Düşünce (çıkışta) bekleyen kayıtları yazar.
-    let mut kara_kutu = kara_kutu::KaraKutu::ac(&ayar.kara_kutu);
+    let mut kara_kutu = kara_kutu::KaraKutu::ac(&ayar);
     ros = kara_kutu.as_ref().and_then(|_| ros::RosKaydedici::ac(&ayar.kara_kutu));
     let mut bildirimci = bildirim::Bildirimci::ac(&ayar, kara_kutu.is_some())?;
     let aralik = Duration::from_millis(ayar.yenileme_ms);
     let mut sonraki = Instant::now() + ILK_OLCUM_ARASI;
-    let mut son: Option<AjanSatiri> = None;
+    let mut son: Option<TamSatir> = None;
     let baslangic = Instant::now();
 
     loop {
@@ -132,10 +133,11 @@ fn calis(gecikmeli: bool) -> Result<(), Box<dyn Error>> {
         } else {
             Default::default()
         };
-        let olcum = AjanSatiri { ajan: birlestir(toplayici.olc(), zorlanma, gpu.son()), ag, fanlar };
+        let (ajan, gpu_ekleri) = birlestir(toplayici.olc(), zorlanma, gpu.son());
+        let olcum = TamSatir { satir: AjanSatiri { ajan, ag, fanlar }, gpu_ekleri };
         // İlk GPU yanıtı kısa süre beklenir; ögeler baştan doğru sırayla kaydolur.
         if !ayar.gpu_goster || !gpu.bilinmiyor() || baslangic.elapsed() > ILK_GPU_BEKLEMESI {
-            ust_bar.guncelle(&ayar, &olcum.ajan.olcum);
+            ust_bar.guncelle(&ayar, &olcum.satir.ajan.olcum, ayar.gpu_secimi.sec(&olcum.gpu_ekleri));
         }
         if let Some(s) = soket.as_mut().filter(|s| s.istemci_var()) {
             if let Some(satir) = satir(&olcum) {
@@ -145,7 +147,7 @@ fn calis(gecikmeli: bool) -> Result<(), Box<dyn Error>> {
         if let Some(k) = &mut kara_kutu {
             let gecen = baslangic.elapsed();
             let ros = ros.as_mut().and_then(|r| r.al());
-            if let Some(kayit) = k.ekle(&olcum, ros, gecen) {
+            if let Some(kayit) = k.ekle(&olcum.satir, ros, gecen) {
                 ust_bar.kayit_ekle(&kayit, &ayar.teshis);
                 if let Some(b) = &mut bildirimci {
                     b.ekle(kayit, gecen);
@@ -165,7 +167,7 @@ fn sonraki_olcum(planlanan: Instant, aralik: Duration, simdi: Instant) -> Instan
 }
 
 /// Satır sonuyla biten JSON. Sınırı aşan satır yollanmaz.
-fn satir(olcum: &AjanSatiri) -> Option<Vec<u8>> {
+fn satir(olcum: &TamSatir) -> Option<Vec<u8>> {
     let mut s = serde_json::to_vec(olcum).ok()?;
     s.push(b'\n');
     (s.len() <= ortak::EN_BUYUK_SATIR).then_some(s)
