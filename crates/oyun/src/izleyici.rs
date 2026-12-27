@@ -32,6 +32,11 @@ pub struct Sinir {
     pub en_cok_ornek: usize,
     /// Dosyaya bu kadar süre yazılmazsa kayıt durgun sayılır.
     pub durgun: Duration,
+    /// Yazan süreç hiç görülemediyse (başka kullanıcının süreci, korumalı oyun) bitmiş saymak için gereken sessizlik.
+    pub terk: Duration,
+    /// Yazan süreç yaşasa da bitmiş saymak için gereken sessizlik: oyunun açtığı yardımcı program
+    /// dosyayı devralıp oyundan sonra da açık tutabilir.
+    pub en_uzun_sessizlik: Duration,
 }
 
 impl Default for Sinir {
@@ -41,6 +46,8 @@ impl Default for Sinir {
             yoklama_basina: 4 * 1024 * 1024,
             en_cok_ornek: 4_000_000,
             durgun: Duration::from_secs(5),
+            terk: Duration::from_secs(60),
+            en_uzun_sessizlik: Duration::from_secs(600),
         }
     }
 }
@@ -52,7 +59,8 @@ pub enum Durum {
     Yaziliyor,
     /// Bir süredir yazılmıyor: oyun kapanmış, duraklamış ya da yükleme ekranında olabilir.
     Durgun,
-    /// MangoHud özet dosyasını yazmış.
+    /// MangoHud özet dosyasını yazmış ya da kaydı yazan süreç kapanmış. Oyun kayıt durdurulmadan
+    /// kapanırsa özet yazılmaz. Kayıt yeniden uzarsa durum `Yaziliyor`a döner.
     Bitti,
 }
 
@@ -243,12 +251,59 @@ struct Aday {
     bilgi: Metadata,
     /// Yazılan kayıtlar önce; aralarında en son başlayan. Hiçbiri yazılmıyorsa en son yazılmış olan.
     sira: (bool, Vec<u8>, SystemTime),
+    /// Son yazmadan beri geçen süre; dosya gelecekte görünüyorsa en büyük değer.
+    sessiz: Duration,
+}
+
+/// Kaydı yazan süreç. Klasör `/proc` taraması pahalı olduğundan bulunan yer saklanır.
+#[derive(Default)]
+struct Yazan {
+    arandi: bool,
+    /// `/proc/<pid>/fd/<no>`
+    yer: Option<PathBuf>,
+    /// Bitti denildiğindeki dosya boyu; dosya uzamadıkça yeniden aranmaz.
+    bitti: Option<u64>,
+}
+
+impl Yazan {
+    fn ara(&mut self, o: &Okuyucu) -> bool {
+        self.arandi = true;
+        let bulunan = yazan_bul(o.kimlik);
+        let var = bulunan.is_some();
+        // Kapanan yazanın yeri silinmez: bir kez görüldüyse yokluğu kanıttır.
+        self.yer = bulunan.or(self.yer.take());
+        var
+    }
+
+    fn durum(&mut self, o: &Okuyucu, yaziliyor: bool, sessiz: Duration, sinir: &Sinir) -> Durum {
+        if yaziliyor {
+            self.bitti = None;
+            if !self.arandi {
+                self.ara(o);
+            }
+            return Durum::Yaziliyor;
+        }
+        if self.bitti == Some(o.okunan) {
+            return Durum::Bitti;
+        }
+        let suruyor = sessiz < sinir.en_uzun_sessizlik
+            && match &self.yer {
+                Some(y) => yaziyor(y, o.kimlik) || self.ara(o),
+                None if self.arandi && sessiz < sinir.terk => true,
+                None => self.ara(o) || sessiz < sinir.terk,
+            };
+        if suruyor {
+            return Durum::Durgun;
+        }
+        self.bitti = Some(o.okunan);
+        Durum::Bitti
+    }
 }
 
 pub struct Izleyici {
     klasor: PathBuf,
     sinir: Sinir,
-    acik: Option<(PathBuf, Okuyucu)>,
+    acik: Option<(PathBuf, Okuyucu, Yazan)>,
 }
 
 impl Izleyici {
@@ -267,7 +322,7 @@ impl Izleyici {
             self.acik = None;
             return Ok(Yoklama { yeni_kayit: vardi, ..Default::default() });
         };
-        let ayni = self.acik.as_ref().is_some_and(|(y, o)| *y == aday.yol && o.kimlik == kimlik(&aday.bilgi));
+        let ayni = self.acik.as_ref().is_some_and(|(y, o, _)| *y == aday.yol && o.kimlik == kimlik(&aday.bilgi));
         if !ayni {
             self.acik = None;
             let o = match Okuyucu::ac(&aday.yol, &aday.bilgi) {
@@ -278,16 +333,14 @@ impl Izleyici {
                 }
                 Err(e) => return Err(e),
             };
-            self.acik = Some((aday.yol.clone(), o));
+            self.acik = Some((aday.yol.clone(), o, Yazan::default()));
         }
-        let Some((yol, okuyucu)) = &mut self.acik else { return Ok(Yoklama::default()) };
+        let Some((yol, okuyucu, yazan)) = &mut self.acik else { return Ok(Yoklama::default()) };
         let p = okuyucu.oku(&self.sinir)?;
         let durum = if ozet_var(yol) {
             Durum::Bitti
-        } else if aday.sira.0 {
-            Durum::Yaziliyor
         } else {
-            Durum::Durgun
+            yazan.durum(okuyucu, aday.sira.0, aday.sessiz, &self.sinir)
         };
         Ok(Yoklama {
             durum,
@@ -317,14 +370,42 @@ impl Izleyici {
                 let ileri = e.duration();
                 if ileri <= self.sinir.durgun { Ok(ileri) } else { Err(e) }
             });
-            let yaziliyor = fark.is_ok_and(|f| f <= self.sinir.durgun);
+            let sessiz = fark.unwrap_or(Duration::MAX);
+            let yaziliyor = sessiz <= self.sinir.durgun;
             let sira = (yaziliyor, if yaziliyor { damga.to_vec() } else { Vec::new() }, yazilma);
             if en_iyi.as_ref().is_none_or(|e| sira > e.sira) {
-                en_iyi = Some(Aday { yol: girdi.path(), bilgi, sira });
+                en_iyi = Some(Aday { yol: girdi.path(), bilgi, sira, sessiz });
             }
         }
         Ok(en_iyi)
     }
+}
+
+/// Dosyayı yazmak için açık tutan süreç. Yalnız okuyanlar (bu program) sayılmaz; okunamayan süreç atlanır.
+fn yazan_bul(kayit: (u64, u64)) -> Option<PathBuf> {
+    fs::read_dir("/proc")
+        .ok()?
+        .flatten()
+        .filter(|s| s.file_name().as_bytes().first().is_some_and(u8::is_ascii_digit))
+        .filter_map(|s| fs::read_dir(s.path().join("fd")).ok())
+        .flat_map(|fdler| fdler.flatten())
+        .map(|fd| fd.path())
+        .find(|y| yaziyor(y, kayit))
+}
+
+fn yaziyor(fd: &Path, kayit: (u64, u64)) -> bool {
+    // Önce adın sonuna bakılır: her sürecin her dosyasına `stat` gitmesin.
+    if !fs::read_link(fd).is_ok_and(|h| h.as_os_str().as_bytes().ends_with(b".csv")) {
+        return false;
+    }
+    let yazma_icin = || {
+        let (Some(no), Some(surec)) = (fd.file_name(), fd.parent().and_then(Path::parent)) else { return false };
+        let bilgi = fs::read_to_string(surec.join("fdinfo").join(no)).unwrap_or_default();
+        let bayrak = bilgi.lines().find_map(|s| u32::from_str_radix(s.strip_prefix("flags:")?.trim(), 8).ok());
+        // Son iki bit: 0 yalnız okuma, 1 yazma, 2 ikisi.
+        bayrak.is_some_and(|b| b & 3 != 0)
+    };
+    fs::metadata(fd).is_ok_and(|m| kimlik(&m) == kayit) && yazma_icin()
 }
 
 fn ozet_var(kayit: &Path) -> bool {
@@ -426,8 +507,59 @@ mod testler {
         let y = i.yokla_an(simdi).unwrap();
         assert_eq!((y.dosya.as_ref(), y.yeni_kayit), (Some(&eski), true));
         // Hiçbiri yazılmıyor: son yazılan kalır.
-        let y = i.yokla_an(simdi + Duration::from_secs(60)).unwrap();
-        assert_eq!((y.dosya.as_ref(), y.durum), (Some(&eski), Durum::Durgun));
+        for (sn, durum) in [(30, Durum::Durgun), (61, Durum::Bitti)] {
+            let y = i.yokla_an(simdi + Duration::from_secs(sn)).unwrap();
+            assert_eq!((y.dosya.as_ref(), y.durum), (Some(&eski), durum), "{sn}");
+        }
+    }
+
+    /// Kaydı MangoHud gibi ekleme kipinde açık tutan süreç.
+    fn yazan_surec(yol: &Path) -> std::process::Child {
+        let mut c = std::process::Command::new("/bin/sh")
+            .args(["-c", r#"exec 3>>"$1"; echo hazir; read x"#, "sh"])
+            .arg(yol)
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::piped())
+            .spawn()
+            .unwrap();
+        c.stdout.as_mut().unwrap().read_exact(&mut [0; 6]).unwrap();
+        c
+    }
+
+    #[test]
+    fn oyun_ozet_yazmadan_kapaninca_biter_duraklayinca_bitmez() {
+        let k = GeciciKlasor::yeni();
+        let yol = k.yaz(A, &kayit(Surum::V081, &[10.0; 3]));
+        let mut oyun = yazan_surec(&yol);
+        let simdi = SystemTime::now();
+        let sn = Duration::from_secs;
+        let mut i = izle(&k);
+        assert_eq!(i.yokla_an(simdi).unwrap().durum, Durum::Yaziliyor);
+        // Oyun yaşıyor: uzun duraklama bitiş değil.
+        for s in [10, 300] {
+            assert_eq!(i.yokla_an(simdi + sn(s)).unwrap().durum, Durum::Durgun, "{s}");
+        }
+        // Süreç sonsuza dek açık tutsa da bir yerde biter.
+        assert_eq!(i.yokla_an(simdi + sn(700)).unwrap().durum, Durum::Bitti);
+
+        // Oyun geri dönüp yazarsa kayıt sürer, sonra çökerse bekletmeden biter.
+        k.ekle(A, &satir(Surum::V081, 30_000_000, 10.0));
+        assert_eq!(i.yokla_an(simdi).unwrap().durum, Durum::Yaziliyor);
+        assert_eq!(i.yokla_an(simdi + sn(10)).unwrap().durum, Durum::Durgun);
+        oyun.kill().unwrap();
+        oyun.wait().unwrap();
+        assert_eq!(i.yokla_an(simdi + sn(10)).unwrap().durum, Durum::Bitti);
+    }
+
+    #[test]
+    fn yalniz_okuyan_surec_yazan_sayilmaz() {
+        let k = GeciciKlasor::yeni();
+        let yol = k.yaz(A, &kayit(Surum::V069, &[10.0]));
+        let _okuyan = File::open(&yol).unwrap();
+        let kim = kimlik(&fs::metadata(&yol).unwrap());
+        assert_eq!(yazan_bul(kim), None);
+        let _yazan = File::options().append(true).open(&yol).unwrap();
+        assert!(yazan_bul(kim).is_some());
     }
 
     #[test]
