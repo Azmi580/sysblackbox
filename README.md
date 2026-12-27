@@ -10,6 +10,7 @@ A task manager for Ubuntu that records like a flight recorder and names the caus
 
 <p>
   <a href="https://github.com/Azmi580/sysblackbox/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/Azmi580/sysblackbox/actions/workflows/ci.yml/badge.svg?branch=main"></a>
+  <a href="https://github.com/Azmi580/sysblackbox/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/Azmi580/sysblackbox?label=release&color=FF7A45"></a>
   <a href="LICENSE"><img alt="License" src="https://img.shields.io/badge/license-GPL--3.0--or--later-35C5F0"></a>
   <a href="#privacy"><img alt="No telemetry" src="https://img.shields.io/badge/telemetry-none-2EA44F"></a>
   <a href="#privacy"><img alt="No root needed" src="https://img.shields.io/badge/root-not%20needed-2EA44F"></a>
@@ -34,7 +35,8 @@ A task manager for Ubuntu that records like a flight recorder and names the caus
 </div>
 
 > [!NOTE]
-> Early development, no release yet. See [Known limits](#known-limits) for what has not been tested.
+> First public version. Expect rough edges; see [Known limits](#known-limits) for what has not been tested and
+> [report problems](https://github.com/Azmi580/sysblackbox/issues).
 
 ## Why another task manager?
 
@@ -108,10 +110,6 @@ wget -O /tmp/sysblackbox-ubuntu20.04.deb https://github.com/Azmi580/sysblackbox/
 
 If you would rather not download from the terminal, get the `.deb` from
 [Releases](https://github.com/Azmi580/sysblackbox/releases/latest). To update, run the same command again.
-
-> [!IMPORTANT]
-> The first release is not out yet; these commands will work once it is. Until then,
-> [build from source](#build-from-source).
 
 Then open **sysblackbox** from the app menu. It does not start at login by default; tick **Start at login** in the
 top bar icon's menu if you want that. Open the floating overlay from the menu or with `sysblackbox --mini`.

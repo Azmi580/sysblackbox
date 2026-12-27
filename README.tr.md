@@ -10,6 +10,7 @@ Ubuntu için, geçmişi kara kutu gibi kaydeden ve yavaşlığın nedenini açı
 
 <p>
   <a href="https://github.com/Azmi580/sysblackbox/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/Azmi580/sysblackbox/actions/workflows/ci.yml/badge.svg?branch=main"></a>
+  <a href="https://github.com/Azmi580/sysblackbox/releases/latest"><img alt="Son sürüm" src="https://img.shields.io/github/v/release/Azmi580/sysblackbox?label=s%C3%BCr%C3%BCm&color=FF7A45"></a>
   <a href="LICENSE"><img alt="Lisans" src="https://img.shields.io/badge/lisans-GPL--3.0--or--later-35C5F0"></a>
   <a href="#gizlilik"><img alt="Telemetri yok" src="https://img.shields.io/badge/telemetri-yok-2EA44F"></a>
   <a href="#gizlilik"><img alt="Root gerekmez" src="https://img.shields.io/badge/root-gerekmez-2EA44F"></a>
@@ -34,7 +35,8 @@ Ubuntu için, geçmişi kara kutu gibi kaydeden ve yavaşlığın nedenini açı
 </div>
 
 > [!NOTE]
-> Geliştirmenin başında, henüz yayınlanmış sürüm yok. Neyin denenmediği [Bilinen sınırlar](#bilinen-sınırlar) bölümünde.
+> İlk herkese açık sürüm, pürüzler çıkabilir. Neyin denenmediği [Bilinen sınırlar](#bilinen-sınırlar) bölümünde;
+> sorun görürsen [bildir](https://github.com/Azmi580/sysblackbox/issues).
 
 ## Neden bir görev yöneticisi daha?
 
@@ -108,10 +110,6 @@ wget -O /tmp/sysblackbox-ubuntu20.04.deb https://github.com/Azmi580/sysblackbox/
 
 Terminalde indirmek istemezsen `.deb` dosyasını [Releases](https://github.com/Azmi580/sysblackbox/releases/latest)
 sayfasından al. Güncellemek için aynı komutu yeniden çalıştır.
-
-> [!IMPORTANT]
-> İlk sürüm henüz yayınlanmadı; bu komutlar yayınlanınca çalışır. O zamana kadar
-> [kaynaktan derle](#kaynaktan-derleme).
 
 Kurunca uygulama menüsünden **sysblackbox**'ı aç. Varsayılan olarak oturumla başlamaz; istersen üst bar simgesinin
 menüsünden **Oturum açılınca başlat**'ı işaretle. Yüzen gösterge menüden ya da `sysblackbox --mini` ile açılır.
