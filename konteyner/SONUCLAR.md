@@ -27,7 +27,6 @@ Her sistemde 3 test atlandı; canlı servis isterler.
 `denetle.sh` bu imajlarda bağımlılık çözümünü atlar (apt paket listesi yok); bağımlılıklar gerçek kurulumla sınandı.
 Paketi durdurmayan, bilinen bulgular:
 
-- Lisans seçilmediği için appstreamcli `metadata-license-missing` hatası verir.
 - 24.04 ve 26.04'ün appstreamcli'si `app-categories-missing` hatası da verir.
 - 26.04'ün lintian'ı `sysblackbox-watt` için `aliased-location` hatası verir (`/lib` yerine `/usr/lib` ister).
 

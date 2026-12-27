@@ -68,9 +68,8 @@ paket_denetle() { # deb
     if [[ -d $kok/usr/share/metainfo ]]; then
         baslik "$ad: appstreamcli"
         if var appstreamcli; then
-            # Lisans seçilene kadar metadata_license eksiği beklenir; bu yüzden paketi başarısız saymaz.
             appstreamcli validate --no-net --pedantic --explain "$kok"/usr/share/metainfo/*.xml ||
-                echo "UYARI: appstreamcli geçmedi (lisans seçilmediyse beklenen durum)"
+                echo "UYARI: appstreamcli geçmedi"
         fi
     fi
     if [[ -d $kok/usr/share/man ]]; then

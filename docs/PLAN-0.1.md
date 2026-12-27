@@ -35,4 +35,4 @@ Oyun modu yalnız `balanced` profilinde açılacak biçimde yeniden yazıldı; d
 
 ## Yayından önce proje sahibinin kararı
 
-Lisans, GitHub'a yükleme, gerçek bilgisayarda kurulum ve oturum açılışında başlama denemesi.
+Lisans: GPL-3.0-or-later (seçildi). Kalanlar: gerçek bilgisayarda kurulum ve oturum açılışında başlama denemesi.

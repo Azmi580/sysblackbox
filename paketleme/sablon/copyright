@@ -1,10 +1,15 @@
 @PAKET@
 Source: @SITE@
 
-Copyright: 2026 Azmi580
+Copyright: 2026 Azmi Öztaş
 
-License: TBD
- No license has been chosen for this project yet.
+License: GPL-3.0-or-later
+ This program is free software: you can redistribute it and/or modify it under
+ the terms of the GNU General Public License, version 3 or (at your option) any
+ later version. It comes with ABSOLUTELY NO WARRANTY.
+ .
+ On Debian and Ubuntu systems the full text of the license is in
+ /usr/share/common-licenses/GPL-3.
 
 The programs are statically linked with third-party Rust crates that carry
 their own licenses. Cargo.lock in the source repository lists them.

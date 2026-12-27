@@ -1,12 +1,12 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<!-- Lisans seçilince metadata_license ve project_license eklenecek.
-     Ekran görüntüsü hazır olunca screenshots eklenecek. -->
 <component type="desktop-application">
   <id>@KIMLIK@</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>GPL-3.0-or-later</project_license>
   <name>sysblackbox</name>
   <summary>Find out why your computer is slow</summary>
   <summary xml:lang="tr">Bilgisayarının neden yavaşladığını öğren</summary>
-  <developer_name>Azmi580</developer_name>
+  <developer_name>Azmi Öztaş</developer_name>
   <description>
     <p>A task manager that tells you why your computer is slow. It keeps a short history, names the cause in plain language and shows the measurements behind it.</p>
     <p xml:lang="tr">Bilgisayarının neden yavaşladığını söyleyen görev yöneticisi. Kısa bir geçmiş tutar, nedeni açık bir dille söyler ve dayandığı ölçümleri gösterir.</p>
@@ -29,6 +29,10 @@
   <icon type="stock">sysblackbox</icon>
   <url type="homepage">@SITE@</url>
   <url type="bugtracker">@SITE@/issues</url>
+  <categories>
+    <category>System</category>
+    <category>Monitor</category>
+  </categories>
   <provides>
     <binary>sysblackbox</binary>
     <binary>sysblackbox-agent</binary>
