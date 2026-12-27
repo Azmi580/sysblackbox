@@ -83,3 +83,9 @@ bildirim:
   pencere_sn: 180             # Bakılan son süre (30-1800)
   en_az_sn: 120               # Sorun, bu sürenin içinde toplam en az bu kadar sürmedikçe haber verilmez (30-1800)
   sessizlik_dk: 60            # Aynı sorun yinelense de bu süre dolmadan yeniden haber verilmez (1-1440)
+
+yuzen_gosterge:
+  # Küçük yüzen gösterge penceresinin yenileme ve grafik süresi ayarları.
+  yoklama_ms: 500             # Arayüzün ajan verisini kontrol etme aralığı (250-5000)
+  fps_yenileme_ms: 1000       # Oyun FPS kaydını yoklama aralığı (500-10000)
+  grafik_sn: 60               # Mini grafiklerde tutulan geçmiş süresi (15-600)

@@ -28,6 +28,7 @@ Kanıt yetmiyorsa tahmin yürütmez, bunu yazar.
 - Disk sağlığı (SATA disklerde bozuk sektör) ve pil yıpranması
 - Docker ve Podman konteynerleri, yalnız izleme
 - Üst barda kullanım ve sıcaklık
+- Yüzen gösterge (`sysblackbox --mini`): CPU, GPU, RAM ve canlı FPS için küçük, üstte kalan pencere
 
 **Müdahale et**
 - İşlemleri ara, sırala, sonlandır; her birinin işlemciyi ne kadar beklediğini gör
@@ -73,7 +74,7 @@ Ubuntu sürümüne uygun paketi indir, indirdiğin klasörde tek komut çalışt
 anlık değerleri gösterir.
 
 Uygulama menüsünden **sysblackbox**'ı aç. Varsayılan olarak oturumla başlamaz; istersen üst bar simgesinin menüsünden
-**Oturum açılınca başlat**'ı işaretle.
+**Oturum açılınca başlat**'ı işaretle. Yüzen gösterge menüden ya da `sysblackbox --mini` komutuyla açılır.
 
 <details>
 <summary>Kaldırma</summary>

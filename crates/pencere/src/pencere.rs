@@ -13,7 +13,7 @@ use adw::prelude::*;
 use gtk::{gdk, glib};
 
 use ortak::ayar::Ayar;
-use ortak::metin::{metin, Dil, DilSecimi};
+use ortak::metin::{doldur, metin, Dil, DilSecimi};
 use ortak::olcum::AjanSatiri;
 
 use crate::gecmis::Gecmis;
@@ -403,6 +403,15 @@ pub fn kur(
         })
     };
 
+    let mini_ac: Rc<dyn Fn()> = {
+        let bildir_k = bildir.clone();
+        Rc::new(move || {
+            if let Err(e) = crate::mini::surec_ac(true, demo, false) {
+                bildir_k(&doldur(m.mini_acilamadi, &[("hata", &e.to_string())]));
+            }
+        })
+    };
+
     let gorunum_dugme = gorunum::menu_dugmesi_kur(
         baslangic_gorunum,
         dil_secimi,
@@ -411,6 +420,7 @@ pub fn kur(
         gorunum_degisti,
         bildir,
         rapor_ac,
+        mini_ac,
     );
     icerik_ust_bar.pack_end(&gorunum_dugme);
 
