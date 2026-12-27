@@ -17,11 +17,8 @@ adim "birim testleri" testler yetkisiz timeout 900 cargo test --workspace "${HAR
 kaydet "test sayısı" bilgi "$(awk '/^test result:/{g+=$4; k+=$6; a+=$8}
     END{printf "%d geçti, %d kaldı, %d atlandı", g, k, a}' "$CIKTI/testler.log")"
 
-if [[ ${#HARIC[@]} -eq 0 ]]; then
-    adim ".deb üretimi ve denetle.sh" paket yetkisiz env CARGO_BUILD_JOBS=2 paketleme/deb-olustur.sh
-    cp target/paket/*.deb "$CIKTI/" 2>/dev/null
-else
-    kaydet ".deb üretimi ve denetle.sh" yapılmadı "pencere derlenemiyor"
-    adim "ajan --bir-kez (derleme konteynerinde)" bir-kez yetkisiz target/debug/sysblackbox-agent --bir-kez
-fi
+SECENEK=()
+[[ ${#HARIC[@]} -eq 0 ]] || SECENEK=(--penceresiz)
+adim ".deb üretimi ve denetle.sh ${SECENEK[*]}" paket yetkisiz env CARGO_BUILD_JOBS=2 paketleme/deb-olustur.sh "${SECENEK[@]}"
+cp target/paket/*.deb target/paket/ek/*.deb "$CIKTI/" 2>/dev/null
 exit 0

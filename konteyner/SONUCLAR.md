@@ -1,7 +1,12 @@
 # Konteyner denemeleri
 
 Rootless podman 3.4.4 ile, resmi `ubuntu` ve `ros` imajlarında, 27 Aralık 2026. "Geçti" yalnız burada gerçekten
-çalıştırılan adım için yazılır. Ubuntu denemelerinin kaynağı commit `36d0577`, ROS denemelerininki `91e8f33`.
+çalıştırılan adım için yazılır. Kaynak commit'leri:
+
+- `aabeae3`: 20.04 ve 22.04 sütunları, 20.04 paketi, yükseltme, kurulu köprü. `paketleme/` ve `konteyner/`
+  bu commit'in üstündeki, 20.04 paketini ekleyen değişikliklerle denendi.
+- `36d0577`: 24.04 ve 26.04 sütunları, tek paket ayrıntısı.
+- `91e8f33`: ROS bölümündeki kaynaktan denemeler.
 
 Yinelemek için: `konteyner/dene.sh` (hepsi), `konteyner/dene.sh 24.04 jazzy` (seçerek),
 `COMMIT=HEAD konteyner/dene.sh` (yarım kalmış değişiklikler karışmadan).
@@ -10,15 +15,18 @@ Yinelemek için: `konteyner/dene.sh` (hepsi), `konteyner/dene.sh 24.04 jazzy` (s
 
 | Madde | 22.04 | 24.04 | 26.04 | 20.04 |
 |---|---|---|---|---|
-| **Tek paket:** 22.04'te üretilen `.deb`, değiştirilmeden | **geçti** | **geçti** | **geçti** | **kurulmadı** |
+| **Tek paket:** 22.04'te üretilen `.deb`, değiştirilmeden | **geçti** | **geçti** | **geçti** | **kurulmadı**, kendi paketi var |
 | Rust | 1.91 (dağıtım) | 1.97 (dağıtım) | 1.97 (dağıtım) | rustup (depodaki en yeni 1.80, gereken 1.85) |
 | Yerel derleme | geçti | geçti | geçti | penceresiz geçti |
-| Birim testleri | 290 geçti | 290 geçti | 290 geçti | penceresiz 245 geçti |
-| Yerel `.deb` üretimi, `denetle.sh` | geçti | geçti | geçti | yapılmadı |
-| Yerel `.deb` ile kurma, çalıştırma, kaldırma | geçti | geçti | geçti | yapılmadı |
-| Ajan `--bir-kez` | geçti | geçti | geçti | geçti (yerel derleme) |
+| Birim testleri | 362 geçti | 290 geçti | 290 geçti | penceresiz 279 geçti |
+| Yerel `.deb` üretimi, `denetle.sh` | geçti (not) | geçti | geçti | penceresiz geçti |
+| Yerel `.deb` ile kurma, çalıştırma, kaldırma | geçti | geçti | geçti | penceresiz geçti |
+| Ajan `--bir-kez` | geçti | geçti | geçti | geçti |
 
-Her sistemde 2 test atlandı: canlı UDisks2 ve power-profiles-daemon isterler.
+24.04 ve 26.04'te 2, 20.04 ve 22.04'te (daha yeni commit) 3 test atlandı; canlı servis isterler.
+
+Not: 22.04'te `denetle.sh` ilk koşuda, imajda apt paket listesi olmadığı için bağımlılık adımında kaldı. Betik artık
+bu durumda adımı atlayıp yazıyor; aynı paketler yeni betikle geçti. Bağımlılıklar gerçek kurulumla sınandı.
 
 ### Tek paket ayrıntısı
 
@@ -37,21 +45,31 @@ Her sistemde 2 test atlandı: canlı UDisks2 ve power-profiles-daemon isterler.
   değişmeden çözülür.
 - Kaldırınca ev klasöründe kara kutu kayıtları (`~/.local/state/sysblackbox`) kalır.
 
-### 20.04
+### 20.04 paketi (penceresiz)
 
-Tek paket şu bağımlılıklarda durur: `libc6 >= 2.35` (20.04'te 2.31), `libgtk-4-1` ve `libadwaita-1-0` (depoda yok).
+Tek paket 20.04'te şu bağımlılıklarda durur: `libc6 >= 2.35` (20.04'te 2.31), `libgtk-4-1` ve `libadwaita-1-0`
+(depoda yok). Bu yüzden 20.04 için yalnız ajanı içeren ayrı paket üretilir:
+`sysblackbox_0.1.0_ubuntu20.04_amd64.deb`, sürümü `0.1.0~focal`, bağımlılıkları `libc6 >= 2.30` ve `libgcc-s1`.
 
-Pencere için seçenekler; hiçbiri denenmedi:
+| Adım (temiz `ubuntu:20.04`) | Sonuç |
+|---|---|
+| Kurma, `dpkg -V`, `ldd`, `--bir-kez` | geçti |
+| Uygulama menüsü kaydı yalnız ajanı başlatıyor | geçti |
+| Ajan özel D-Bus'ta: üst bar ögesi, soketten ölçüm, düzgün kapanma | geçti |
+| Menüde "Paneli aç" yerine işlemci ve bellek değerleri | geçti |
+| Kaldırınca sistemde kalan dosya | yok |
+| 22.04'te bu paketin üstüne ana paketi kurma (apt yükseltme sayıyor) | geçti |
+
+Pencereyi 20.04'e getirmek için seçenekler; hiçbiri denenmedi:
 
 | Seçenek | Değerlendirme |
 |---|---|
-| Yalnız ajan ve ROS köprüsü | En gerçekçisi. Derlenip çalıştığı denendi; 20.04'te üretilen ayrı bir paket gerekir |
 | GTK4'ü pakete gömmek | GTK 4.6.9 GLib 2.66, Pango 1.50, Wayland 1.20 ister; 20.04'te 2.64, 1.44, 1.18 var. Bunları da derleyip güvenlik güncellemelerini üstlenmek gerekir |
 | Flatpak | Kitaplık sorununu çözer. Ama uygulama kendi süreç alanında çalışır: işlem listesi ve sonlandırma ana makineyi göremez |
 
 ## ROS
 
-Konteynerler ağsız çalıştı.
+Köprü kaynak klasöründen, konteynerler ağsız.
 
 | Madde | Humble | Jazzy | Lyrical | Noetic |
 |---|---|---|---|---|
@@ -62,7 +80,18 @@ Konteynerler ağsız çalıştı.
 | Canlı testler, roscore (`ros1/`) | ROS 2 | ROS 2 | ROS 2 | geçti |
 | `ros/baslat.sh` dağıtımı kendisi buluyor | geçti | geçti | geçti | geçti |
 
-Aynı makinede birden çok ROS dağıtımı kurulu durum denenmedi.
+### Kurulu köprü
+
+`sysblackbox-ros` paketi ana paketle birlikte kuruldu; köprü `/usr/lib/sysblackbox/ros/baslat.sh` yolundan açıldı.
+
+| Madde | Noetic (20.04 paketiyle) | Humble (22.04 paketiyle) |
+|---|---|---|
+| İki paketi birlikte kurma | geçti | geçti |
+| ROS ortamı yüklü değilken dağıtımı kendisi buluyor | geçti | geçti |
+| Canlı test | geçti (3 senaryo) | geçti (Fast DDS) |
+| Kaldırınca sistemde kalan dosya | yok | yok |
+
+Jazzy ve Lyrical'da kurulu köprü denenmedi. Aynı makinede birden çok ROS dağıtımı kurulu durum denenmedi.
 
 ## Konteyner sayfası
 
@@ -78,7 +107,8 @@ Rootless podman konteynerinin ana makinedeki yolu:
 ## Denenmeyenler
 
 Gerçek GNOME oturumu ve üst bar simgesi, Wayland, oturum açılışında başlama, NVIDIA, önerilen paketlerle
-(`Recommends`) gerçek kurulum, Docker, root ile çalışan podman, `sysblackbox-ros` ve `sysblackbox-watt` paketleri.
+(`Recommends`) gerçek kurulum, Docker, root ile çalışan podman. `sysblackbox-watt` 22.04'te
+kurulup kaldırıldı ama servis kendi güvenlik kısıtlarıyla konteynerde açılamadı, watt değeri okunmadı.
 
 ## Ortam notları
 
