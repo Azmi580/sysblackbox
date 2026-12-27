@@ -84,6 +84,8 @@ MangoHud ölçer, panel kayıt dosyasını izleyip grafiğe çevirir.
 
 - 22.04 deposundaki 0.6.5 kaydı ancak bitince yazıyor, canlı grafik için kullanılamaz.
 - 0.6.9 ve 0.8.1 her örneği hemen dosyaya yazıyor (kaynak kodda doğrulandı).
+- 0.8.2-0.8.4 glibc 2.38 ister, 22.04'te çalışmaz. 0.8.1 FPS'i doğru verdi ama vkcube ve glmark2 çıkışta çöktü;
+  0.7.2 birer denemede temizdi. Bu yüzden 20.04 ve 22.04'te 0.7.2 önerilir (az denendi).
 - Yalnız MangoHud ile başlatılan oyunların FPS'i görünür. Kurulu değilse panel yönerge gösterir.
 
 ### 6. CPU watt: isteğe bağlı küçük root servisi
