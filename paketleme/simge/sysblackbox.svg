@@ -1,8 +1,12 @@
 <?xml version="1.0" encoding="UTF-8"?>
+<!-- Kara kutu: ön yüzde sistemin nabzı, turuncu kısım yavaşlamanın nedeni. -->
 <svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
-  <rect x="10" y="14" width="108" height="104" rx="22" fill="#11151c"/>
-  <rect x="10" y="10" width="108" height="104" rx="22" fill="#2a3240"/>
-  <rect x="20" y="20" width="88" height="84" rx="13" fill="#171c25"/>
-  <path d="M28 66h17l8-26 15 46 10-28 5 8h17" fill="none" stroke="#35c5f0" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>
-  <circle cx="94" cy="34" r="6" fill="#ff7a45"/>
+  <polygon points="12,34 34,12 116,12 116,94 94,116 12,116" fill="#a8b6c6" stroke="#a8b6c6" stroke-width="8" stroke-linejoin="round"/>
+  <polygon points="12,34 94,34 94,116 12,116" fill="#1b212b"/>
+  <polygon points="12,34 34,12 116,12 94,34" fill="#2f3b4d"/>
+  <polygon points="94,34 116,12 116,94 94,116" fill="#11161d"/>
+  <g fill="none" stroke-width="9" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M21 78h13M73 78h12" stroke="#35c5f0"/>
+    <path d="M34 78l9-28 16 50 9-22h5" stroke="#ff7a45"/>
+  </g>
 </svg>
