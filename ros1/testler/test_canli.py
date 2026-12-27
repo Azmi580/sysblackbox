@@ -270,9 +270,10 @@ class Canli(unittest.TestCase):
         self.yayinci("saat", "saat")
         self.kopru_ac()
         self.komut("izle", "/deneme/nokta")
-        t = self.olcum("/deneme/nokta", lambda t: (t["hz"] or 0) > 8)
-        self.assertEqual((t["yas_durumu"], t["yas_ms"]), ("sim_saati", None))
+        # /clock topic'ten sonra keşfedilebilir; o ana kadar yaş "saat_uyumsuz" görünür.
         self.bekle("durum", lambda v: v["sim_saati"] is True and v["clock_yayinci"] == 1)
+        t = self.olcum("/deneme/nokta", lambda t: (t["hz"] or 0) > 8 and t["yas_durumu"] != "saat_uyumsuz")
+        self.assertEqual((t["yas_durumu"], t["yas_ms"]), ("sim_saati", None))
         self.assertIs(self.dugum("saat")["sim_saati"], True)
         kendi = "sysblackbox_kopru_{}".format(self.kopru.pid)
         self.assertEqual(self.dugum(kendi)["yayinlar"], [])
