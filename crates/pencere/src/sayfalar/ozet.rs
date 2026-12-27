@@ -58,11 +58,35 @@ struct NedenSatirWidget {
     kanit_etiket: gtk::Label,
 }
 
+/// Özet kaynak kartının içerikten bağımsız en küçük genişliği.
+/// 1060 px pencerede (793 px içerik alanı) dört kartın iki dilde ve her durumda tek
+/// satırda kalmasını, 360 px dar pencerede ise alt alta akmasını sağlar.
+const OZET_KART_EN_KUCUK_GENISLIK: i32 = 164;
+
 struct KaynakKart {
     dugme: gtk::Button,
     ana_deger: gtk::Label,
     ek_bilgi: gtk::Label,
     grafik: gtk::DrawingArea,
+}
+
+impl KaynakKart {
+    fn ek_bilgi_ayarla(&self, yazi: &str, durum: Option<Durum>) {
+        self.ek_bilgi.set_text(yazi);
+        self.ek_bilgi.set_tooltip_text(if yazi.is_empty() || yazi == "—" {
+            None
+        } else {
+            Some(yazi)
+        });
+        if let Some(d) = durum {
+            durum_sinifi_uygula(&self.ek_bilgi, d);
+        } else {
+            for sinif in ["durum-normal", "durum-uyari", "durum-kritik", "durum-bilgi"] {
+                self.ek_bilgi.remove_css_class(sinif);
+            }
+        }
+        self.ek_bilgi.set_visible(!yazi.is_empty());
+    }
 }
 
 pub struct OzetSayfasi {
@@ -143,6 +167,8 @@ impl OzetSayfasi {
         // --- Alt dört ana kaynak kartı ---
         let kart_izgara = gtk::FlowBox::new();
         kart_izgara.set_homogeneous(true);
+        kart_izgara.set_vexpand(false);
+        kart_izgara.set_valign(gtk::Align::Start);
         kart_izgara.set_selection_mode(gtk::SelectionMode::None);
         kart_izgara.set_column_spacing(12);
         kart_izgara.set_row_spacing(12);
@@ -452,13 +478,10 @@ impl OzetSayfasi {
                     Durum::Normal => sicaklik(s),
                     _ => format!("{} ({})", sicaklik(s), d.yazi(m)),
                 };
-                self.cpu_kart.ek_bilgi.set_text(&yazi);
-                durum_sinifi_uygula(&self.cpu_kart.ek_bilgi, d);
-                self.cpu_kart.ek_bilgi.set_visible(true);
+                self.cpu_kart.ek_bilgi_ayarla(&yazi, Some(d));
             }
             None => {
-                self.cpu_kart.ek_bilgi.set_text("");
-                self.cpu_kart.ek_bilgi.set_visible(false);
+                self.cpu_kart.ek_bilgi_ayarla("", None);
             }
         }
 
@@ -483,13 +506,10 @@ impl OzetSayfasi {
                         Durum::Normal => format!("{s}°C"),
                         _ => format!("{s}°C ({})", d.yazi(m)),
                     };
-                    self.gpu_kart.ek_bilgi.set_text(&yazi);
-                    durum_sinifi_uygula(&self.gpu_kart.ek_bilgi, d);
-                    self.gpu_kart.ek_bilgi.set_visible(true);
+                    self.gpu_kart.ek_bilgi_ayarla(&yazi, Some(d));
                 }
                 None => {
-                    self.gpu_kart.ek_bilgi.set_text("");
-                    self.gpu_kart.ek_bilgi.set_visible(false);
+                    self.gpu_kart.ek_bilgi_ayarla("", None);
                 }
             }
         } else {
@@ -516,9 +536,7 @@ impl OzetSayfasi {
         } else {
             "—".to_owned()
         };
-        self.bellek_kart.ek_bilgi.set_text(&ram_ek);
-        durum_sinifi_uygula(&self.bellek_kart.ek_bilgi, ram_durum);
-        self.bellek_kart.ek_bilgi.set_visible(true);
+        self.bellek_kart.ek_bilgi_ayarla(&ram_ek, Some(ram_durum));
 
         // 4. Disk kartı
         let toplam_hiz: u64 = olcum.diskler.iter().fold(0_u64, |acc, d| {
@@ -550,9 +568,7 @@ impl OzetSayfasi {
                 disk_durum.yazi(m)
             ),
         };
-        self.disk_kart.ek_bilgi.set_text(&disk_ek);
-        durum_sinifi_uygula(&self.disk_kart.ek_bilgi, disk_durum);
-        self.disk_kart.ek_bilgi.set_visible(true);
+        self.disk_kart.ek_bilgi_ayarla(&disk_ek, Some(disk_durum));
 
         self.grafikleri_ciz();
     }
@@ -674,10 +690,7 @@ impl Sayfa for OzetSayfasi {
             &self.disk_kart,
         ] {
             kart.ana_deger.set_text("—");
-            kart.ek_bilgi.set_text("—");
-            for sinif in ["durum-normal", "durum-uyari", "durum-kritik", "durum-bilgi"] {
-                kart.ek_bilgi.remove_css_class(sinif);
-            }
+            kart.ek_bilgi_ayarla("—", None);
         }
         self.grafikleri_ciz();
     }
@@ -723,6 +736,9 @@ where
 {
     let ic = gtk::Box::new(gtk::Orientation::Vertical, 6);
     ic.set_hexpand(true);
+    // `grafik`'in `vexpand(true)` değeri kart dışına taşmasın; yalnız kartın kendi
+    // yüksekliği içinde grafiği alta hizalasın.
+    ic.set_vexpand(false);
 
     let ust = gtk::Box::new(gtk::Orientation::Horizontal, 8);
     let ad = gtk::Label::new(None);
@@ -730,6 +746,8 @@ where
     ad.set_xalign(0.0);
     ad.set_hexpand(true);
     ad.set_ellipsize(pango::EllipsizeMode::End);
+    ad.set_width_chars(1);
+    ad.set_max_width_chars(8);
     ad.add_css_class("kart-baslik");
 
     let ok_simge = gtk::Image::from_icon_name("go-next-symbolic");
@@ -743,18 +761,30 @@ where
     ana_deger.set_text("—");
     ana_deger.set_xalign(0.0);
     ana_deger.set_ellipsize(pango::EllipsizeMode::End);
+    ana_deger.set_width_chars(1);
+    ana_deger.set_max_width_chars(6);
     ana_deger.add_css_class("orta-deger");
 
+    // En küçük/doğal genişlik kart tabanından küçük tutulur ki metin uzayınca FlowBox
+    // sütun sayısı değişmesin; uzun alt yazı 2 satıra sarılır, aşarsa kısaltılır (tamı ipucunda).
     let ek_bilgi = gtk::Label::new(None);
     ek_bilgi.set_text("—");
     ek_bilgi.set_xalign(0.0);
+    ek_bilgi.set_yalign(0.0);
+    ek_bilgi.set_wrap(true);
+    ek_bilgi.set_wrap_mode(pango::WrapMode::WordChar);
+    ek_bilgi.set_lines(2);
     ek_bilgi.set_ellipsize(pango::EllipsizeMode::End);
+    ek_bilgi.set_width_chars(1);
+    ek_bilgi.set_max_width_chars(10);
     ek_bilgi.add_css_class("soluk-yazi");
     ek_bilgi.add_css_class("sayisal");
 
     let grafik = gtk::DrawingArea::new();
     grafik.set_content_height(46);
     grafik.set_hexpand(true);
+    grafik.set_vexpand(true);
+    grafik.set_valign(gtk::Align::End);
     grafik.set_draw_func(move |_area, cr, w, h| {
         ciz(&baglam, cr, w, h);
     });
@@ -765,6 +795,8 @@ where
     ic.append(&grafik);
 
     let dugme = gtk::Button::new();
+    dugme.set_width_request(OZET_KART_EN_KUCUK_GENISLIK);
+    dugme.set_vexpand(false);
     dugme.set_child(Some(&ic));
     dugme.add_css_class("ozet-kart-dugme");
     let ipucu = doldur(m.ozet_kart_ayrinti_ipucu, &[("sayfa", baslik)]);
