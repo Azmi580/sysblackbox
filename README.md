@@ -99,13 +99,13 @@ Pages for hardware you do not have stay hidden or say so.
 **Ubuntu 22.04, 24.04 and 26.04.** Paste one command into a terminal:
 
 ```sh
-wget -O /tmp/sysblackbox.deb https://github.com/Azmi580/sysblackbox/releases/latest/download/sysblackbox.deb && sudo apt install /tmp/sysblackbox.deb
+wget -NP /tmp https://github.com/Azmi580/sysblackbox/releases/latest/download/sysblackbox.deb https://github.com/Azmi580/sysblackbox/releases/latest/download/sysblackbox-ros.deb && sudo apt install /tmp/sysblackbox.deb /tmp/sysblackbox-ros.deb
 ```
 
 **Ubuntu 20.04:**
 
 ```sh
-wget -O /tmp/sysblackbox-ubuntu20.04.deb https://github.com/Azmi580/sysblackbox/releases/latest/download/sysblackbox-ubuntu20.04.deb && sudo apt install /tmp/sysblackbox-ubuntu20.04.deb
+wget -NP /tmp https://github.com/Azmi580/sysblackbox/releases/latest/download/sysblackbox-ubuntu20.04.deb https://github.com/Azmi580/sysblackbox/releases/latest/download/sysblackbox-ros.deb && sudo apt install /tmp/sysblackbox-ubuntu20.04.deb /tmp/sysblackbox-ros.deb
 ```
 
 If you would rather not download from the terminal, get the `.deb` from
@@ -128,17 +128,7 @@ rm -r ~/.local/state/sysblackbox ~/.config/sysblackbox   # optional: recorded hi
 ```
 </details>
 
-### Optional packages
-
-| Package | Adds | Needs |
-|---|---|---|
-| `sysblackbox-ros` | Robotics page and ROS recording | An existing ROS installation |
-
-Install them the same way, after the main package:
-
-```sh
-wget -O /tmp/sysblackbox-ros.deb https://github.com/Azmi580/sysblackbox/releases/latest/download/sysblackbox-ros.deb && sudo apt install /tmp/sysblackbox-ros.deb
-```
+The same command also installs ROS support; without ROS on your computer the Robotics page stays hidden.
 
 ## ROS
 

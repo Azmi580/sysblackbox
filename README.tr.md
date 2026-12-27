@@ -99,13 +99,13 @@ gizlenir ya da olmadığını yazar.
 **Ubuntu 22.04, 24.04 ve 26.04.** Terminale tek komut yapıştır:
 
 ```sh
-wget -O /tmp/sysblackbox.deb https://github.com/Azmi580/sysblackbox/releases/latest/download/sysblackbox.deb && sudo apt install /tmp/sysblackbox.deb
+wget -NP /tmp https://github.com/Azmi580/sysblackbox/releases/latest/download/sysblackbox.deb https://github.com/Azmi580/sysblackbox/releases/latest/download/sysblackbox-ros.deb && sudo apt install /tmp/sysblackbox.deb /tmp/sysblackbox-ros.deb
 ```
 
 **Ubuntu 20.04:**
 
 ```sh
-wget -O /tmp/sysblackbox-ubuntu20.04.deb https://github.com/Azmi580/sysblackbox/releases/latest/download/sysblackbox-ubuntu20.04.deb && sudo apt install /tmp/sysblackbox-ubuntu20.04.deb
+wget -NP /tmp https://github.com/Azmi580/sysblackbox/releases/latest/download/sysblackbox-ubuntu20.04.deb https://github.com/Azmi580/sysblackbox/releases/latest/download/sysblackbox-ros.deb && sudo apt install /tmp/sysblackbox-ubuntu20.04.deb /tmp/sysblackbox-ros.deb
 ```
 
 Terminalde indirmek istemezsen `.deb` dosyasını [Releases](https://github.com/Azmi580/sysblackbox/releases/latest)
@@ -128,17 +128,7 @@ rm -r ~/.local/state/sysblackbox ~/.config/sysblackbox   # isteğe bağlı: geç
 ```
 </details>
 
-### İsteğe bağlı paketler
-
-| Paket | Ne ekler | Ne ister |
-|---|---|---|
-| `sysblackbox-ros` | Robotik sayfası ve ROS kaydı | Kurulu bir ROS |
-
-Ana paketten sonra aynı şekilde kurulur:
-
-```sh
-wget -O /tmp/sysblackbox-ros.deb https://github.com/Azmi580/sysblackbox/releases/latest/download/sysblackbox-ros.deb && sudo apt install /tmp/sysblackbox-ros.deb
-```
+ROS desteği de aynı komutla kurulur; bilgisayarında ROS yoksa Robotik sayfası görünmez.
 
 ## ROS
 
