@@ -1,3 +1,5 @@
+<img src="paketleme/simge/sysblackbox.svg" alt="" width="96" align="left">
+
 # sysblackbox
 
 [![CI](https://github.com/Azmi580/sysblackbox/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Azmi580/sysblackbox/actions/workflows/ci.yml)
