@@ -4,6 +4,7 @@
 //! yükü ("ölçümün kendi yükü"), durum rozeti, tek cümle ve "Yeniden dene" düğmesi.
 //! `hata_ciktisi()` güvenlik gerekçesiyle asla gösterilmez.
 
+use std::num::NonZeroUsize;
 use std::rc::Rc;
 
 use adw::prelude::*;
@@ -11,9 +12,8 @@ use adw::prelude::*;
 use ortak::metin::{metin, Dil};
 use robotik::Goruntu;
 
-use crate::bicim::{bayt, yuzde_ondalik};
 use crate::renk::durum_sinifi_uygula;
-use crate::robotik_durum::{gorunur_node_sayisi, kopru_durum_ozeti};
+use crate::robotik_durum::{gorunur_node_sayisi, kopru_durum_ozeti, kopru_yuku_metni};
 use crate::sayfalar::{flow_oge_gorunurlugu, kart_kutusu, MetrikBlok};
 
 pub struct DurumKarti {
@@ -27,6 +27,7 @@ pub struct DurumKarti {
     topic_blok: MetrikBlok,
     izlenen_blok: MetrikBlok,
     yuk_blok: MetrikBlok,
+    cekirdek_sayisi: Option<usize>,
     dil: Dil,
 }
 
@@ -92,6 +93,9 @@ impl DurumKarti {
         let topic_blok = MetrikBlok::yeni(m.robotik_topic_sayisi);
         let izlenen_blok = MetrikBlok::yeni(m.robotik_izlenen_sayisi);
         let yuk_blok = MetrikBlok::yeni(m.robotik_kopru_yuku);
+        yuk_blok
+            .kutu
+            .set_tooltip_text(Some(m.robotik_kopru_yuku_ipucu));
 
         metrikler.insert(&ros_blok.kutu, -1);
         metrikler.insert(&domain_blok.kutu, -1);
@@ -117,6 +121,9 @@ impl DurumKarti {
             topic_blok,
             izlenen_blok,
             yuk_blok,
+            cekirdek_sayisi: std::thread::available_parallelism()
+                .ok()
+                .map(NonZeroUsize::get),
             dil,
         }
     }
@@ -160,13 +167,13 @@ impl DurumKarti {
 
         match g.yuk.as_ref() {
             Some(yuk) => {
-                let cpu_s = if yuk.cpu_yuzde.is_finite() && yuk.cpu_yuzde >= 0.0 {
-                    yuzde_ondalik(yuk.cpu_yuzde as f32, self.dil)
-                } else {
-                    "—".to_owned()
-                };
-                let ram_s = bayt(yuk.rss_bayt, self.dil);
-                self.yuk_blok.deger.set_text(&format!("{cpu_s} · {ram_s}"));
+                let metin = kopru_yuku_metni(
+                    yuk.cpu_yuzde,
+                    yuk.rss_bayt,
+                    self.cekirdek_sayisi,
+                    self.dil,
+                );
+                self.yuk_blok.deger.set_text(&metin);
                 flow_oge_gorunurlugu(&self.yuk_blok.kutu, true);
             }
             None => flow_oge_gorunurlugu(&self.yuk_blok.kutu, false),

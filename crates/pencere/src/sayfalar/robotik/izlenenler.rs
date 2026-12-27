@@ -20,8 +20,8 @@ use crate::grafik::{zaman_grafik_ciz, ZamanGrafikAyar, ZamanSerisi};
 use crate::kara_kutu::ZamanNoktasi;
 use crate::renk::{durum_sinifi_uygula, Durum, RenkPaleti};
 use crate::robotik_durum::{
-    hz_bicimle, ms_bicimle, noktalardan_zaman_parcalari, olcum_durumu_metni, red_nedeni_metni,
-    topic_hz_komutu, yas_durumu_metni,
+    beklenen_hiz_metni, hz_bicimle, ms_bicimle, noktalardan_zaman_parcalari, olcum_durumu_metni,
+    red_nedeni_metni, topic_hz_komutu, yas_durumu_metni,
 };
 use crate::sayfalar::{flow_oge_gorunurlugu, kart_kutusu, CizimBaglami, MetrikBlok};
 
@@ -461,11 +461,10 @@ fn izlenen_karti_guncelle(kart: &IzlenenKart, iz: &Izlenen, ros1: bool, dil: Dil
         flow_oge_gorunurlugu(&kart.veri_blok.kutu, false);
     }
 
-    // Beklenen hız (aktif düşüş varsa)
-    if let Some(d) = aktif_dusus {
-        let hz_s = hz_bicimle(d.beklenen_hz, dil);
+    // Beklenen / alışılmış hız (kullanıcı ayarı ile ölçülerek öğrenilen ayrılır)
+    if let Some(beklenen) = iz.beklenen {
         kart.beklenen_etiket
-            .set_text(&doldur(m.robotik_beklenen_hiz, &[("hz", &hz_s)]));
+            .set_text(&beklenen_hiz_metni(beklenen, dil, m));
         kart.beklenen_etiket.set_visible(true);
     } else {
         kart.beklenen_etiket.set_visible(false);

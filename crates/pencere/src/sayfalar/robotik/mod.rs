@@ -28,7 +28,7 @@ use crate::robotik_durum::{
 };
 use crate::sayfalar::robotik::durum_karti::DurumKarti;
 use crate::sayfalar::robotik::izlenenler::IzlenenlerBolumu;
-use crate::sayfalar::robotik::listeler::{NodeListesiKarti, TopicListesiKarti};
+use crate::sayfalar::robotik::listeler::{KaybolanlarKarti, NodeListesiKarti, TopicListesiKarti};
 use crate::sayfalar::{sayfa_sarici, CizimBaglami, KenarGorsel, KenarOzet, Sayfa, SayfaGrubu};
 
 struct SayfaIci {
@@ -47,6 +47,7 @@ struct SayfaIci {
     surecler: HashMap<(u32, u64), SurecKaynak>,
     durum_karti: DurumKarti,
     izlenenler: IzlenenlerBolumu,
+    kaybolanlar_karti: KaybolanlarKarti,
     topic_listesi: TopicListesiKarti,
     node_listesi: NodeListesiKarti,
 }
@@ -138,6 +139,7 @@ impl RobotikSayfasi {
 
         let durum_karti = DurumKarti::yeni(dil, yeniden_dene);
         let izlenenler = IzlenenlerBolumu::yeni(baglam, birak_cb.clone(), kopyala_cb.clone());
+        let kaybolanlar_karti = KaybolanlarKarti::yeni(dil);
         let topic_listesi = TopicListesiKarti::yeni(
             dil,
             filtre_degisti.clone(),
@@ -149,6 +151,7 @@ impl RobotikSayfasi {
 
         icerik.append(&durum_karti.kok);
         icerik.append(&izlenenler.kok);
+        icerik.append(&kaybolanlar_karti.kok);
         icerik.append(&topic_listesi.kok);
         icerik.append(&node_listesi.kok);
 
@@ -176,6 +179,7 @@ impl RobotikSayfasi {
             surecler,
             durum_karti,
             izlenenler,
+            kaybolanlar_karti,
             topic_listesi,
             node_listesi,
         }));
@@ -346,6 +350,7 @@ impl SayfaIci {
         if self.kopru.is_none() {
             let mut r_ayar = KopruAyari::default();
             r_ayar.domain = self.ayar.kara_kutu.ros_domain_id;
+            r_ayar.beklenen_hz = self.ayar.teshis.ros_beklenen_hz.clone();
             let kopru = if self.demo {
                 Kopru::demo(r_ayar)
             } else {
@@ -373,6 +378,8 @@ impl SayfaIci {
         let gizli_goster = self.topic_listesi.gizliler_acik();
         self.durum_karti.guncelle(g, simdi, gizli_goster);
         self.izlenenler.guncelle(&g.izlenenler, ros1);
+        self.kaybolanlar_karti
+            .guncelle(&g.kaybolanlar, &g.dugumler, gizli_goster);
 
         let izlenen_kume: HashSet<&str> = g.izlenenler.iter().map(|i| i.topic.as_str()).collect();
         self.topic_listesi.guncelle(
@@ -386,7 +393,6 @@ impl SayfaIci {
         self.node_listesi.guncelle(
             &g.dugumler,
             g.dugum_alinmayan,
-            &g.kaybolanlar,
             &self.surecler,
             gizli_goster,
             ros1,

@@ -16,7 +16,8 @@ use robotik::sozlesme::{Dugum, DugumDurumu, Kaybolan, Kesinlik, Makine, SurecDur
 use crate::bicim::{bayt, yuzde_ondalik};
 use crate::renk::{durum_sinifi_uygula, Durum};
 use crate::robotik_durum::{
-    izleme_siniri_dolu_mu, node_bilgi_komutu, surec_kaynak_esle, topic_hz_komutu, SurecKaynak,
+    gorunur_kaybolanlar, izleme_siniri_dolu_mu, node_bilgi_komutu, surec_kaynak_esle,
+    topic_hz_komutu, SurecKaynak,
 };
 use crate::sayfalar::{flow_oge_gorunurlugu, kart_kutusu};
 use crate::sayfalar::robotik::izlenenler::saat_dakika_saniye;
@@ -373,11 +374,82 @@ struct NodeSatir {
     guncel_komut: Rc<RefCell<Option<String>>>,
 }
 
+/// İzlenen topic'lerden hemen sonra duran, süzülmüş kaybolan node'lar kutusu.
+pub struct KaybolanlarKarti {
+    pub kok: gtk::Box,
+    baslik: gtk::Label,
+    liste: gtk::Box,
+    havuz: Vec<KaybolanSatir>,
+    dil: Dil,
+}
+
+impl KaybolanlarKarti {
+    pub fn yeni(dil: Dil) -> Self {
+        let m = metin(dil);
+        let kok = gtk::Box::new(gtk::Orientation::Vertical, 6);
+        kok.add_css_class("kisitlama-kutu");
+        kok.set_visible(false);
+
+        let baslik = gtk::Label::new(None);
+        baslik.set_text(m.robotik_kaybolanlar_baslik);
+        baslik.set_xalign(0.0);
+        baslik.add_css_class("kart-baslik");
+        let liste = gtk::Box::new(gtk::Orientation::Vertical, 4);
+
+        kok.append(&baslik);
+        kok.append(&liste);
+
+        Self {
+            kok,
+            baslik,
+            liste,
+            havuz: Vec::new(),
+            dil,
+        }
+    }
+
+    pub fn guncelle(
+        &mut self,
+        kaybolanlar: &[Kaybolan],
+        dugumler: &[Dugum],
+        gizli_goster: bool,
+    ) {
+        let m = metin(self.dil);
+        let suzulen = gorunur_kaybolanlar(kaybolanlar, dugumler, gizli_goster);
+
+        if suzulen.is_empty() {
+            self.kok.set_visible(false);
+            return;
+        }
+
+        self.kok.set_visible(true);
+        self.baslik
+            .set_text(&format!("{} ({})", m.robotik_kaybolanlar_baslik, suzulen.len()));
+
+        let adet = suzulen.len().min(20);
+        while self.havuz.len() < adet {
+            let s = kaybolan_satiri_kur();
+            self.liste.append(&s.kutu);
+            self.havuz.push(s);
+        }
+
+        for (i, satir) in self.havuz.iter().enumerate() {
+            let Some(k) = suzulen.get(i) else {
+                satir.kutu.set_visible(false);
+                continue;
+            };
+            satir.kutu.set_visible(true);
+            satir.ad.set_text(&k.dugum);
+            let saat = saat_dakika_saniye(k.zaman_ms);
+            satir
+                .saat
+                .set_text(&doldur(m.robotik_son_gorulme, &[("saat", &saat)]));
+        }
+    }
+}
+
 pub struct NodeListesiKarti {
     pub kok: gtk::Box,
-    kaybolan_bolum: gtk::Box,
-    kaybolan_liste: gtk::Box,
-    kaybolan_havuz: Vec<KaybolanSatir>,
     arama: gtk::SearchEntry,
     alinmayan_not: gtk::Label,
     bos_etiket: gtk::Label,
@@ -392,19 +464,6 @@ impl NodeListesiKarti {
     pub fn yeni(dil: Dil, filtre_degisti: Rc<dyn Fn()>, kopyala_cb: Rc<dyn Fn(&str)>) -> Self {
         let m = metin(dil);
         let kok = kart_kutusu(Some(m.robotik_nodelar_baslik));
-
-        // Kaybolan node'lar ayrı ve üstte
-        let kaybolan_bolum = gtk::Box::new(gtk::Orientation::Vertical, 6);
-        kaybolan_bolum.add_css_class("kisitlama-kutu");
-        kaybolan_bolum.set_visible(false);
-        let kaybolan_baslik = gtk::Label::new(None);
-        kaybolan_baslik.set_text(m.robotik_kaybolanlar_baslik);
-        kaybolan_baslik.set_xalign(0.0);
-        kaybolan_baslik.add_css_class("kart-baslik");
-        let kaybolan_liste = gtk::Box::new(gtk::Orientation::Vertical, 4);
-        kaybolan_bolum.append(&kaybolan_baslik);
-        kaybolan_bolum.append(&kaybolan_liste);
-        kok.append(&kaybolan_bolum);
 
         let arama = gtk::SearchEntry::new();
         arama.set_placeholder_text(Some(m.robotik_node_arama_ipucu));
@@ -432,9 +491,6 @@ impl NodeListesiKarti {
 
         Self {
             kok,
-            kaybolan_bolum,
-            kaybolan_liste,
-            kaybolan_havuz: Vec::new(),
             arama,
             alinmayan_not,
             bos_etiket,
@@ -450,39 +506,12 @@ impl NodeListesiKarti {
         &mut self,
         dugumler: &[Dugum],
         alinmayan: u64,
-        kaybolanlar: &[Kaybolan],
         surecler: &HashMap<(u32, u64), SurecKaynak>,
         gizli_goster: bool,
         ros1: bool,
     ) {
         let dil = self.dil;
         let m = metin(dil);
-
-        // Kaybolanlar üstte (en yenisi önce gösterilir)
-        if kaybolanlar.is_empty() {
-            self.kaybolan_bolum.set_visible(false);
-        } else {
-            self.kaybolan_bolum.set_visible(true);
-            let adet = kaybolanlar.len().min(20);
-            while self.kaybolan_havuz.len() < adet {
-                let s = kaybolan_satiri_kur();
-                self.kaybolan_liste.append(&s.kutu);
-                self.kaybolan_havuz.push(s);
-            }
-            for (i, satir) in self.kaybolan_havuz.iter().enumerate() {
-                if i >= adet {
-                    satir.kutu.set_visible(false);
-                    continue;
-                }
-                let k = &kaybolanlar[kaybolanlar.len() - 1 - i];
-                satir.kutu.set_visible(true);
-                satir.ad.set_text(&k.dugum);
-                let saat = saat_dakika_saniye(k.zaman_ms);
-                satir
-                    .saat
-                    .set_text(&doldur(m.robotik_son_gorulme, &[("saat", &saat)]));
-            }
-        }
 
         if alinmayan > 0 {
             self.alinmayan_not

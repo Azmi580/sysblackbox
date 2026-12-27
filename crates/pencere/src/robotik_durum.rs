@@ -6,7 +6,7 @@
 //! - Pencere kapandıktan sonra `Kopru::drop` bekleyen kapanış kuyruğu
 //! - Geçmiş sayfasında seçilen anı kapsayan `RosOlayi` seçimi ve eşlik eden durum cümleleri
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver};
 use std::sync::{Arc, Condvar, Mutex, OnceLock};
@@ -19,11 +19,11 @@ use ortak::kayit::Kayit;
 use ortak::metin::{doldur, Dil, Metin};
 use ortak::teshis::ros::{EslikEdenDurum, EslikTuru, RosOlayi};
 use robotik::sozlesme::{
-    topic_gecerli, DugumDurumu, OlcumDurumu, RedNedeni, YasDurumu, EN_COK_IZLENEN,
+    topic_gecerli, Dugum, DugumDurumu, Kaybolan, OlcumDurumu, RedNedeni, YasDurumu, EN_COK_IZLENEN,
 };
-use robotik::{Durum as KopruDurumu, Goruntu, HataNedeni, Izlenen, Nokta};
+use robotik::{BeklenenHiz, Durum as KopruDurumu, Goruntu, HataNedeni, HizKaynagi, Izlenen, Nokta};
 
-use crate::bicim::{ondalik, sure};
+use crate::bicim::{bayt, ondalik, sure, yuzde_ondalik};
 use crate::kara_kutu::ZamanNoktasi;
 use crate::renk::Durum;
 use crate::sayfalar::ozet::olcu_bicimle;
@@ -87,6 +87,70 @@ pub fn gorunur_node_sayisi(g: &Goruntu, gizli_goster: bool) -> usize {
         .filter(|d| d.durum != DugumDurumu::Kayboldu)
         .filter(|d| gizli_goster || (!d.gizli && !d.kendi))
         .count()
+}
+
+/// Tam node adında `/_` parçası varsa (ör. `/_ros2cli_1234`) gizli node sayılır.
+pub fn gizli_node_adi_mi(tam_ad: &str) -> bool {
+    tam_ad.contains("/_")
+}
+
+/// Kaybolanlar listesini arayüz için süzer (en yenisi önce):
+/// - Aynı tam adlı node şu an `Kayboldu` olmadan görünüyorsa (geri geldiyse) düşer.
+/// - Gizli node'lar (`/_`) yalnız `gizli_goster` açıksa kalır.
+pub fn gorunur_kaybolanlar<'a>(
+    kaybolanlar: &'a [Kaybolan],
+    dugumler: &[Dugum],
+    gizli_goster: bool,
+) -> Vec<&'a Kaybolan> {
+    let etkin_adlar: HashSet<String> = dugumler
+        .iter()
+        .filter(|d| d.durum != DugumDurumu::Kayboldu)
+        .map(Dugum::tam_ad)
+        .collect();
+
+    kaybolanlar
+        .iter()
+        .rev()
+        .filter(|k| !etkin_adlar.contains(k.dugum.as_str()))
+        .filter(|k| gizli_goster || !gizli_node_adi_mi(&k.dugum))
+        .collect()
+}
+
+/// Köprünün tek-çekirdek CPU yüzdesini node'larla aynı tüm işlemci tabanına çevirir.
+/// Çekirdek sayısı 0/bilinmiyorsa veya ham değer geçersizse `None`.
+pub fn kopru_cpu_tum_islemci(
+    tek_cekirdek_yuzde: f64,
+    cekirdek_sayisi: Option<usize>,
+) -> Option<f32> {
+    let cekirdek = cekirdek_sayisi.filter(|&n| n > 0)?;
+    if !tek_cekirdek_yuzde.is_finite() || tek_cekirdek_yuzde < 0.0 {
+        return None;
+    }
+    Some((tek_cekirdek_yuzde / cekirdek as f64) as f32)
+}
+
+/// Köprü yükü metni (`%CPU · RAM`; çekirdek sayısı bilinmiyor ya da CPU geçersizse yalnız RAM).
+pub fn kopru_yuku_metni(
+    tek_cekirdek_yuzde: f64,
+    rss_bayt: u64,
+    cekirdek_sayisi: Option<usize>,
+    dil: Dil,
+) -> String {
+    let ram_s = bayt(rss_bayt, dil);
+    match kopru_cpu_tum_islemci(tek_cekirdek_yuzde, cekirdek_sayisi) {
+        Some(cpu) => format!("{} · {ram_s}", yuzde_ondalik(cpu, dil)),
+        None => ram_s,
+    }
+}
+
+/// İzlenen topic kartındaki beklenen veya alışılmış hızı kaynağıyla birlikte metne çevirir.
+pub fn beklenen_hiz_metni(beklenen: BeklenenHiz, dil: Dil, m: &'static Metin) -> String {
+    let hz_s = hz_bicimle(beklenen.hz, dil);
+    let sablon = match beklenen.kaynak {
+        HizKaynagi::Verilen => m.robotik_beklenen_hiz_verilen,
+        HizKaynagi::Ogrenilen => m.robotik_beklenen_hiz_ogrenilen,
+    };
+    doldur(sablon, &[("hz", &hz_s)])
 }
 
 /// Durum kartında gösterilecek özet bilgisi.
@@ -788,5 +852,84 @@ mod testler {
         assert_eq!(yas_parca[0].len(), 1);
         assert_eq!(yas_parca[1].len(), 2);
         assert_eq!(yas_parca[2].len(), 1);
+    }
+
+    #[test]
+    fn kaybolanlar_geri_geleni_dusurur_ve_gizliyi_suzer() {
+        let dugum = |ad: &str, uzay: &str, durum: DugumDurumu| Dugum {
+            ad: ad.to_owned(),
+            uzay: uzay.to_owned(),
+            durum,
+            ..Default::default()
+        };
+        let kaybolan = |tam: &str, zaman_ms: u64| Kaybolan {
+            dugum: tam.to_owned(),
+            zaman_ms,
+        };
+
+        let dugumler = vec![
+            dugum("lidar", "/robot", DugumDurumu::Var),
+            dugum("eski", "/robot", DugumDurumu::Kayboldu),
+        ];
+        let kaybolanlar = vec![
+            kaybolan("/robot/lidar", 1_000),
+            kaybolan("/_ros2cli_1234", 2_000),
+            kaybolan("/robot/_gizli_dugum", 3_000),
+            kaybolan("/robot/eski", 4_000),
+            kaybolan("/kamera", 5_000),
+        ];
+
+        // Gizliler kapalı: geri gelen /robot/lidar düşer, /_ olanlar gizlenir; en yenisi önde.
+        let gizlisiz: Vec<&str> = gorunur_kaybolanlar(&kaybolanlar, &dugumler, false)
+            .into_iter()
+            .map(|k| k.dugum.as_str())
+            .collect();
+        assert_eq!(gizlisiz, vec!["/kamera", "/robot/eski"]);
+
+        // Gizliler açık: /_ olanlar görünür, geri gelen /robot/lidar yine de düşer.
+        let gizlili: Vec<&str> = gorunur_kaybolanlar(&kaybolanlar, &dugumler, true)
+            .into_iter()
+            .map(|k| k.dugum.as_str())
+            .collect();
+        assert_eq!(
+            gizlili,
+            vec!["/kamera", "/robot/eski", "/robot/_gizli_dugum", "/_ros2cli_1234"]
+        );
+    }
+
+    #[test]
+    fn kopru_cpu_tum_islemciye_cevrilir_ve_bilinmiyorsa_gosterilmez() {
+        let y = kopru_cpu_tum_islemci(40.0, Some(8)).unwrap();
+        assert!((y - 5.0).abs() < 0.01);
+        assert_eq!(kopru_cpu_tum_islemci(40.0, Some(0)), None);
+        assert_eq!(kopru_cpu_tum_islemci(40.0, None), None);
+        assert_eq!(kopru_cpu_tum_islemci(f64::NAN, Some(8)), None);
+        assert_eq!(kopru_cpu_tum_islemci(-1.0, Some(8)), None);
+
+        let normal = kopru_yuku_metni(80.0, 64 * 1024 * 1024, Some(8), Dil::En);
+        assert!(normal.contains("10.0%") && normal.contains("·"), "{normal}");
+
+        let cekirdeksiz = kopru_yuku_metni(80.0, 64 * 1024 * 1024, None, Dil::En);
+        assert!(!cekirdeksiz.contains('%') && !cekirdeksiz.contains('·'), "{cekirdeksiz}");
+    }
+
+    #[test]
+    fn beklenen_hiz_metni_verilen_ve_ogrenilen_kaynagi_ayirir() {
+        let verilen = BeklenenHiz {
+            hz: 10.0,
+            kaynak: HizKaynagi::Verilen,
+        };
+        let ogrenilen = BeklenenHiz {
+            hz: 10.0,
+            kaynak: HizKaynagi::Ogrenilen,
+        };
+        for dil in [Dil::Tr, Dil::En] {
+            let m = metin(dil);
+            let v = beklenen_hiz_metni(verilen, dil, m);
+            let o = beklenen_hiz_metni(ogrenilen, dil, m);
+            assert_ne!(v, o, "{dil:?} iki kaynak ayrı metin üretmeli");
+            assert!(v.contains("10") && !v.contains('{'), "{v}");
+            assert!(o.contains("10") && !o.contains('{'), "{o}");
+        }
     }
 }
