@@ -5,11 +5,11 @@ use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
-const KURULU_YOL: &str = "/usr/bin/sistem-paneli";
+const KURULU_YOL: &str = "/usr/bin/sysblackbox";
 
 /// Ajanın yanındaki dosya, yoksa kurulu olan.
 fn yol_sec(ajan: &Path) -> PathBuf {
-    ajan.parent().map(|k| k.join("sistem-paneli")).filter(|y| y.is_file()).unwrap_or_else(|| KURULU_YOL.into())
+    ajan.parent().map(|k| k.join("sysblackbox")).filter(|y| y.is_file()).unwrap_or_else(|| KURULU_YOL.into())
 }
 
 pub fn ac(ajan: &Path) -> io::Result<()> {
@@ -31,9 +31,9 @@ mod testler {
     #[test]
     fn once_yandaki_dosya() {
         let g = GeciciKlasor::yeni();
-        let ajan = g.yol().join("sistem-paneli-ajan");
+        let ajan = g.yol().join("sysblackbox-agent");
         assert_eq!(yol_sec(&ajan), Path::new(KURULU_YOL));
-        std::fs::write(g.yol().join("sistem-paneli"), "").unwrap();
-        assert_eq!(yol_sec(&ajan), g.yol().join("sistem-paneli"));
+        std::fs::write(g.yol().join("sysblackbox"), "").unwrap();
+        assert_eq!(yol_sec(&ajan), g.yol().join("sysblackbox"));
     }
 }

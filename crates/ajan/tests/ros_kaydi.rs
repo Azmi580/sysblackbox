@@ -1,7 +1,7 @@
 //! Gerçek ajan, gerçek köprü ve gerçek ROS 2 ile kara kutu denemesi. Kendi klasörlerini, veri yolunu ve
 //! ROS domain'ini kullanır; yalnız kendi süreçlerini kapatır. ~2,5 dakika sürer, 45 saniyesinde işlemciyi doldurur.
 //!
-//! `cargo test -p sistem-paneli-ajan --test ros_kaydi -- --ignored --nocapture`
+//! `cargo test -p sysblackbox-agent --test ros_kaydi -- --ignored --nocapture`
 
 use ortak::ayar::Ayar;
 use ortak::kayit::{birlestir, oku, Katman, Kayit};
@@ -95,12 +95,12 @@ fn cocuklar(pid: u32) -> Vec<u32> {
 #[test]
 #[ignore = "kurulu ROS 2 ve dbus-daemon gerekir, işlemciyi 45 saniye doldurur"]
 fn hiz_dususu_ve_kayip_node_kara_kutuya_girer() {
-    let g = Gecici(std::env::temp_dir().join(format!("sistem-paneli-ros-{}", std::process::id())));
-    std::fs::create_dir_all(g.0.join("sistem-paneli")).unwrap();
+    let g = Gecici(std::env::temp_dir().join(format!("sysblackbox-ros-{}", std::process::id())));
+    std::fs::create_dir_all(g.0.join("sysblackbox")).unwrap();
     let ayar = format!(
         "kara_kutu: {{ros_kaydi: true, ros_topicleri: [{TOPIC}], ros_domain_id: 90, yazma_araligi_sn: 10, program_araligi_sn: 10}}\n"
     );
-    std::fs::write(g.0.join("sistem-paneli/ayar.yaml"), ayar).unwrap();
+    std::fs::write(g.0.join("sysblackbox/ayar.yaml"), ayar).unwrap();
     let adres = format!("unix:path={}", g.0.join("yol").display());
     // Hizmet klasörü yok: bu veri yolu hiçbir program başlatamaz.
     let yol_ayari = format!(
@@ -118,7 +118,7 @@ fn hiz_dususu_ve_kayip_node_kara_kutuya_girer() {
     let mut lidar = yayinci("lidar", &g.0);
     let kamera = yayinci("kamera", &g.0);
     let mut ajan = Surec(
-        Command::new(env!("CARGO_BIN_EXE_sistem-paneli-ajan"))
+        Command::new(env!("CARGO_BIN_EXE_sysblackbox-agent"))
             .env("DBUS_SESSION_BUS_ADDRESS", &adres)
             .envs(["XDG_RUNTIME_DIR", "XDG_STATE_HOME", "XDG_CONFIG_HOME", "XDG_CACHE_HOME", "ROS_LOG_DIR"].map(|a| (a, &g.0)))
             // Domain yalnız ayardan gelir; ortamdaki yanlış değer ezilmeli.
@@ -155,7 +155,7 @@ fn hiz_dususu_ve_kayip_node_kara_kutuya_girer() {
         assert!(!Path::new(&format!("/proc/{pid}")).exists(), "köprü kaldı: {pid}");
     }
 
-    let kayitlar = oku(&g.0.join("sistem-paneli"), Katman::Ayrinti, 0, u64::MAX);
+    let kayitlar = oku(&g.0.join("sysblackbox"), Katman::Ayrinti, 0, u64::MAX);
     for k in &kayitlar {
         let sn = (k.zaman_ms as i64 - dusus_ms as i64) / 1000;
         println!("{sn:>5} sn cpu {:?} b_cpu {:?} kisma {:?} ros {:?}", k.cpu, k.cpu_baski, k.cpu_isi_kisma_ms, k.ros);
@@ -181,7 +181,7 @@ fn hiz_dususu_ve_kayip_node_kara_kutuya_girer() {
     }
 
     // Mesajın içi ve komut satırı diske girmez.
-    for dosya in std::fs::read_dir(g.0.join("sistem-paneli")).unwrap().flatten() {
+    for dosya in std::fs::read_dir(g.0.join("sysblackbox")).unwrap().flatten() {
         let icerik = String::from_utf8_lossy(&std::fs::read(dosya.path()).unwrap_or_default()).into_owned();
         for yasak in ["mesajin_icerigi", "ros_yayinci.py", "PointStamped"] {
             assert!(!icerik.contains(yasak), "{yasak}: {:?}", dosya.path());

@@ -9,7 +9,7 @@ impl GeciciKlasor {
     pub fn yeni() -> Self {
         static SAYAC: AtomicU32 = AtomicU32::new(0);
         let no = SAYAC.fetch_add(1, Ordering::Relaxed);
-        let yol = std::env::temp_dir().join(format!("sistem-paneli-test-{}-{no}", std::process::id()));
+        let yol = std::env::temp_dir().join(format!("sysblackbox-test-{}-{no}", std::process::id()));
         std::fs::create_dir(&yol).unwrap();
         GeciciKlasor(yol)
     }

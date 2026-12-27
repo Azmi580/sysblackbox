@@ -33,7 +33,7 @@ const ILK_OLCUM_ARASI: Duration = Duration::from_millis(500);
 /// Sürücü bu sürede yanıt vermezse işlemci ögesi tek başına gösterilir.
 const ILK_GPU_BEKLEMESI: Duration = Duration::from_secs(3);
 
-const KULLANIM: &str = "Kullanım: sistem-paneli-ajan [--gecikmeli | --bir-kez]
+const KULLANIM: &str = "Kullanım: sysblackbox-agent [--gecikmeli | --bir-kez]
   --gecikmeli  Ayardaki açılış gecikmesi kadar bekleyip başlar
   --bir-kez    Bir ölçümü JSON olarak basar ve çıkar";
 
@@ -51,7 +51,7 @@ fn main() -> ExitCode {
     match sonuc {
         Ok(()) => ExitCode::SUCCESS,
         Err(h) => {
-            eprintln!("sistem-paneli-ajan: {h}");
+            eprintln!("sysblackbox-agent: {h}");
             ExitCode::FAILURE
         }
     }
@@ -89,7 +89,7 @@ fn calis(gecikmeli: bool) -> Result<(), Box<dyn Error>> {
         soket::klasor_hazirla(&klasor)?;
         _kilit = soket::kilit_al(&klasor)?;
         if _kilit.is_none() {
-            eprintln!("sistem-paneli-ajan zaten çalışıyor");
+            eprintln!("sysblackbox-agent zaten çalışıyor");
             return Ok(());
         }
         soket = Some(soket::Soket::ac(&yol)?);

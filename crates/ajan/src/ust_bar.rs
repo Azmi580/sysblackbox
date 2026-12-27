@@ -131,8 +131,8 @@ impl Oge {
 impl Tray for Oge {
     fn id(&self) -> String {
         match self.cihaz {
-            Cihaz::Islemci => "sistem-paneli-cpu".into(),
-            Cihaz::EkranKarti => "sistem-paneli-gpu".into(),
+            Cihaz::Islemci => "sysblackbox-cpu".into(),
+            Cihaz::EkranKarti => "sysblackbox-gpu".into(),
         }
     }
 

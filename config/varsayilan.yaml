@@ -1,5 +1,5 @@
-# Sistem Paneli varsayılan ayarları.
-# Bu dosyayı değiştirme; kendi ayarını ~/.config/sistem-paneli/ayar.yaml dosyasına yaz.
+# sysblackbox varsayılan ayarları.
+# Bu dosyayı değiştirme; kendi ayarını ~/.config/sysblackbox/ayar.yaml dosyasına yaz.
 # Geçersiz veya aralık dışı değer yerine buradaki varsayılan kullanılır.
 
 ajan:
@@ -26,7 +26,7 @@ grafik:
   gecmis_sn: 120              # Grafikte tutulan süre (30-3600)
 
 kara_kutu:
-  # Bilgisayarın geçmişi ~/.local/state/sistem-paneli altında durur, bilgisayardan çıkmaz.
+  # Bilgisayarın geçmişi ~/.local/state/sysblackbox altında durur, bilgisayardan çıkmaz.
   # Program adı yazılır; komut satırı, pencere başlığı ve dosya yolu yazılmaz.
   # gpu_goster kapalıysa ekran kartı yalnız panel açıkken kaydedilir.
   acik: true                  # false: hiçbir şey yazılmaz ve program taranmaz; eski kayıt silinmez

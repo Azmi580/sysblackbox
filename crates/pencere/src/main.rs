@@ -25,8 +25,8 @@ use ortak::metin::metin;
 
 use crate::veri::DemoKipi;
 
-pub(crate) const UYGULAMA_KIMLIGI: &str = "io.github.sistempaneli.Pencere";
-const DEMO_UYGULAMA_KIMLIGI: &str = "io.github.sistempaneli.Pencere.Demo";
+pub(crate) const UYGULAMA_KIMLIGI: &str = "io.github.azmi580.sysblackbox";
+const DEMO_UYGULAMA_KIMLIGI: &str = "io.github.azmi580.sysblackbox.Demo";
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Secenekler {
@@ -135,7 +135,7 @@ mod testler {
 
     #[test]
     fn sayfa_ve_demo_secenekleri_ayristirilir() {
-        let s1 = secenekleri_ayristir(["sistem-paneli", "--sayfa", "disk"]);
+        let s1 = secenekleri_ayristir(["sysblackbox", "--sayfa", "disk"]);
         assert_eq!(
             s1,
             Secenekler {
@@ -144,7 +144,7 @@ mod testler {
             }
         );
 
-        let s2 = secenekleri_ayristir(["sistem-paneli", "--demo", "--sayfa=islemler"]);
+        let s2 = secenekleri_ayristir(["sysblackbox", "--demo", "--sayfa=islemler"]);
         assert_eq!(
             s2,
             Secenekler {
@@ -153,13 +153,13 @@ mod testler {
             }
         );
 
-        let s3 = secenekleri_ayristir(["sistem-paneli", "--sayfa="]);
+        let s3 = secenekleri_ayristir(["sysblackbox", "--sayfa="]);
         assert_eq!(s3.baslangic_sayfasi, None);
 
-        let s4 = secenekleri_ayristir(["sistem-paneli", "--sayfa", "--demo"]);
+        let s4 = secenekleri_ayristir(["sysblackbox", "--sayfa", "--demo"]);
         assert_eq!(s4.baslangic_sayfasi, None);
 
-        let s5 = secenekleri_ayristir(["sistem-paneli", "--demo-sorun"]);
+        let s5 = secenekleri_ayristir(["sysblackbox", "--demo-sorun"]);
         assert_eq!(
             s5,
             Secenekler {
@@ -169,7 +169,7 @@ mod testler {
         );
         assert!(s5.demo.etkin());
 
-        let s6 = secenekleri_ayristir(["sistem-paneli", "--demo-sorun", "--demo", "--sayfa=ozet"]);
+        let s6 = secenekleri_ayristir(["sysblackbox", "--demo-sorun", "--demo", "--sayfa=ozet"]);
         assert_eq!(
             s6,
             Secenekler {

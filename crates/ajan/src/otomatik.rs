@@ -1,4 +1,4 @@
-//! Oturum açılınca başlama: `~/.config/autostart/sistem-paneli.desktop`.
+//! Oturum açılınca başlama: `~/.config/autostart/sysblackbox.desktop`.
 
 use std::io::{self, ErrorKind};
 use std::path::{Path, PathBuf};
@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 pub fn dosya_yolu() -> Option<PathBuf> {
     // Ayar dosyasıyla aynı kök: $XDG_CONFIG_HOME ya da ~/.config.
     let kok = ortak::ayar::kullanici_ayar_yolu()?.parent()?.parent()?.to_owned();
-    Some(kok.join("autostart/sistem-paneli.desktop"))
+    Some(kok.join("autostart/sysblackbox.desktop"))
 }
 
 /// GNOME'un "Başlangıç Uygulamaları" aracı dosyayı silmek yerine kapalı işaretleyebilir.
@@ -39,7 +39,7 @@ pub fn ayarla(dosya: &Path, ajan: &Path, acik: bool) -> io::Result<()> {
 
 fn icerik(ajan: &Path) -> Option<String> {
     Some(format!(
-        "[Desktop Entry]\nType=Application\nName=Sistem Paneli\n\
+        "[Desktop Entry]\nType=Application\nName=sysblackbox\n\
          Comment=CPU ve sıcaklığı üst barda gösterir\nExec={} --gecikmeli\n\
          Icon=utilities-system-monitor\nTerminal=false\nX-GNOME-Autostart-enabled=true\n",
         exec_kacisla(ajan.to_str()?)?
@@ -75,7 +75,7 @@ mod testler {
     #[test]
     fn yaz_oku_sil() {
         let g = GeciciKlasor::yeni();
-        let d = g.yol().join("autostart/sistem-paneli.desktop");
+        let d = g.yol().join("autostart/sysblackbox.desktop");
         assert!(!acik_mi(&d));
         ayarla(&d, Path::new("/opt/bir yer/ajan"), true).unwrap();
         assert!(acik_mi(&d));

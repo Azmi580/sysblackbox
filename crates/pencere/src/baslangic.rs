@@ -520,8 +520,8 @@ pub fn demo_kayitlari(dil: Dil) -> Vec<BaslangicKaydi> {
     let m = metin(dil);
     vec![
         BaslangicKaydi {
-            dosya_adi: "sistem-paneli.desktop".to_owned(),
-            kaynak_yol: PathBuf::from("/demo/sistem-paneli.desktop"),
+            dosya_adi: "sysblackbox.desktop".to_owned(),
+            kaynak_yol: PathBuf::from("/demo/sysblackbox.desktop"),
             kaynak: Kaynak::Kullanici,
             ad: m.baslangic_demo_ajan_ad.to_owned(),
             aciklama: m.baslangic_demo_ajan_aciklama.to_owned(),

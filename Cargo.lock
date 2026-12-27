@@ -1051,31 +1051,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "sistem-paneli"
-version = "0.1.0"
-dependencies = [
- "gtk4",
- "kaynaklar",
- "libadwaita",
- "ortak",
- "rustix",
- "serde_json",
-]
-
-[[package]]
-name = "sistem-paneli-ajan"
-version = "0.1.0"
-dependencies = [
- "ksni",
- "libc",
- "ortak",
- "robotik",
- "serde_json",
- "watt-servisi",
- "zbus",
-]
-
-[[package]]
 name = "slab"
 version = "0.4.12"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1107,6 +1082,31 @@ dependencies = [
  "proc-macro2",
  "quote",
  "unicode-ident",
+]
+
+[[package]]
+name = "sysblackbox"
+version = "0.1.0"
+dependencies = [
+ "gtk4",
+ "kaynaklar",
+ "libadwaita",
+ "ortak",
+ "rustix",
+ "serde_json",
+]
+
+[[package]]
+name = "sysblackbox-agent"
+version = "0.1.0"
+dependencies = [
+ "ksni",
+ "libc",
+ "ortak",
+ "robotik",
+ "serde_json",
+ "watt-servisi",
+ "zbus",
 ]
 
 [[package]]

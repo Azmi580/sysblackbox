@@ -87,13 +87,13 @@ pub struct BildirimAyari {
     pub sessizlik_dk: u64,
 }
 
-/// `$XDG_CONFIG_HOME/sistem-paneli/ayar.yaml` ya da `~/.config/...`.
+/// `$XDG_CONFIG_HOME/sysblackbox/ayar.yaml` ya da `~/.config/...`.
 pub fn kullanici_ayar_yolu() -> Option<PathBuf> {
     let kok = std::env::var_os("XDG_CONFIG_HOME")
         .map(PathBuf::from)
         .filter(|p| p.is_absolute())
         .or_else(|| Some(PathBuf::from(std::env::var_os("HOME")?).join(".config")))?;
-    Some(kok.join("sistem-paneli/ayar.yaml"))
+    Some(kok.join("sysblackbox/ayar.yaml"))
 }
 
 /// Panelin ayar dosyasının yanına yazdığı `dil.yaml`. Yoksa ya da bozuksa sistem dili.

@@ -1,5 +1,5 @@
 [package]
-name = "sistem-paneli"
+name = "sysblackbox"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

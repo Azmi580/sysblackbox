@@ -80,7 +80,7 @@ mod imp {
 
     #[glib::object_subclass]
     impl ObjectSubclass for IslemSatir {
-        const NAME: &'static str = "SistemPaneliIslemSatir";
+        const NAME: &'static str = "SysblackboxIslemSatir";
         type Type = super::IslemSatir;
     }
 

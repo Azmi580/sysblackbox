@@ -16,10 +16,10 @@ use std::path::PathBuf;
 /// Bir JSON satırının izin verilen en büyük boyu.
 pub const EN_BUYUK_SATIR: usize = 256 * 1024;
 
-/// `$XDG_RUNTIME_DIR/sistem-paneli`. Değişken yoksa `None`; /tmp'ye düşülmez.
+/// `$XDG_RUNTIME_DIR/sysblackbox`. Değişken yoksa `None`; /tmp'ye düşülmez.
 pub fn calisma_klasoru() -> Option<PathBuf> {
     let kok = PathBuf::from(std::env::var_os("XDG_RUNTIME_DIR")?);
-    kok.is_absolute().then(|| kok.join("sistem-paneli"))
+    kok.is_absolute().then(|| kok.join("sysblackbox"))
 }
 
 pub fn soket_yolu() -> Option<PathBuf> {

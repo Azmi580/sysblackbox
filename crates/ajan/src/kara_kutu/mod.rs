@@ -235,7 +235,7 @@ mod testler {
 
     impl Deneme {
         fn yeni(g: &GeciciKlasor) -> Self {
-            let klasor = g.yol().join("durum/sistem-paneli");
+            let klasor = g.yol().join("durum/sysblackbox");
             let tarama = Rc::new(Cell::new(0));
             let ayar = Ayar::metinden("").kara_kutu;
             let kutu = KaraKutu::yeni(&ayar, klasor.clone(), Box::new(SahteKaynak(tarama.clone())));

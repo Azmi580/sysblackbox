@@ -75,14 +75,14 @@ fn bekle<T>(ne: &str, mut dene: impl FnMut() -> Option<T>) -> T {
 
 #[test]
 fn veri_yolu_olup_donunce_ogeler_yeniden_kaydolur() {
-    let g = Gecici(std::env::temp_dir().join(format!("sistem-paneli-dbus-{}", std::process::id())));
+    let g = Gecici(std::env::temp_dir().join(format!("sysblackbox-dbus-{}", std::process::id())));
     std::fs::create_dir(&g.0).unwrap();
     let Some(yol) = veri_yolu(&g.0) else {
         eprintln!("dbus-daemon yok, deneme atlandı");
         return;
     };
     let adres = format!("unix:path={}", g.0.join("yol").display());
-    let ajan = Command::new(env!("CARGO_BIN_EXE_sistem-paneli-ajan"))
+    let ajan = Command::new(env!("CARGO_BIN_EXE_sysblackbox-agent"))
         .env("DBUS_SESSION_BUS_ADDRESS", &adres)
         .env("XDG_RUNTIME_DIR", &g.0)
         .env("XDG_STATE_HOME", &g.0)
@@ -90,7 +90,7 @@ fn veri_yolu_olup_donunce_ogeler_yeniden_kaydolur() {
         .stderr(Stdio::null())
         .spawn();
     let _ajan = Surec(ajan.unwrap());
-    let islemci = |o: &[String]| o.iter().any(|k| k == "sistem-paneli-cpu");
+    let islemci = |o: &[String]| o.iter().any(|k| k == "sysblackbox-cpu");
     bekle("ilk kayıt", || Some(ogeler(&adres)).filter(|o| islemci(o)));
 
     drop(yol);

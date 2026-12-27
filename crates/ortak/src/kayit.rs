@@ -554,11 +554,11 @@ pub fn karsilastir(birinci: &[Kayit], ikinci: &[Kayit]) -> Karsilastirma {
     Karsilastirma { birinci, ikinci, programlar }
 }
 
-/// `$XDG_STATE_HOME/sistem-paneli` ya da `~/.local/state/sistem-paneli`.
+/// `$XDG_STATE_HOME/sysblackbox` ya da `~/.local/state/sysblackbox`.
 pub fn kayit_klasoru() -> Option<PathBuf> {
     let mutlak = |ad: &str| std::env::var_os(ad).map(PathBuf::from).filter(|p| p.is_absolute());
     let kok = mutlak("XDG_STATE_HOME").or_else(|| Some(mutlak("HOME")?.join(".local/state")))?;
-    Some(kok.join("sistem-paneli"))
+    Some(kok.join("sysblackbox"))
 }
 
 fn on_ek(katman: Katman) -> &'static str {
@@ -661,7 +661,7 @@ mod testler {
 
     impl Gecici {
         fn yeni(ad: &str) -> Self {
-            let yol = std::env::temp_dir().join(format!("sistem-paneli-kayit-{ad}-{}", std::process::id()));
+            let yol = std::env::temp_dir().join(format!("sysblackbox-kayit-{ad}-{}", std::process::id()));
             std::fs::create_dir(&yol).unwrap();
             Gecici(yol)
         }

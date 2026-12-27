@@ -1,4 +1,4 @@
-/* Sistem Paneli renk tanımları (GTK 4.6 / libadwaita 1.1 uyumlu) */
+/* sysblackbox renk tanımları (GTK 4.6 / libadwaita 1.1 uyumlu) */
 @define-color sp_normal_acik #1f8a4c;
 @define-color sp_uyari_acik #b86f00;
 @define-color sp_kritik_acik #c42329;
