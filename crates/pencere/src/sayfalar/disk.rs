@@ -3,15 +3,21 @@
 
 use std::cell::Cell;
 use std::rc::Rc;
+use std::sync::mpsc::Receiver;
 
-use gtk::pango;
+use gtk::{glib, pango};
 use gtk::prelude::*;
 
+use kaynaklar::disk_sagligi::DiskSagligi;
 use ortak::ayar::Ayar;
-use ortak::metin::metin;
+use ortak::metin::{metin, Dil, Metin};
 use ortak::olcum::{Bolum, Disk, Olcum};
 
 use crate::bicim::{bayt, hiz, oran, pencere_suresi, sicaklik, temiz_sonlu, yuzde_tam};
+use crate::disk_sagligi::{
+    arka_plan_baslat as saglik_baslat, calisma_suresi_bicimle, demo_disk_sagligi, saglik_karari,
+    DiskSaglikDeposu, DiskSagligiKolu, SaglikDurumu, SaglikYaniti,
+};
 use crate::gecmis::{EN_COK_BOLUM, EN_COK_DISK};
 use crate::grafik::{bolumlu_cubuk_ciz, cizgi_grafik_ciz, CizgiGrafikAyar};
 use crate::renk::{
@@ -20,8 +26,10 @@ use crate::renk::{
     DISK_SICAKLIK_UYARI_C,
 };
 use crate::sayfalar::{
-    kart_kutusu, sayfa_sarici, CizimBaglami, KenarGorsel, KenarOzet, Sayfa, SayfaGrubu,
+    kart_kutusu, sayfa_sarici, AnahtarDegerSatir, CizimBaglami, KenarGorsel, KenarOzet, Sayfa,
+    SayfaGrubu,
 };
+use crate::veri::DemoKipi;
 
 struct BolumSatiri {
     doluluk_yazi: gtk::Label,
@@ -31,7 +39,17 @@ struct BolumSatiri {
     durum: Rc<Cell<Durum>>,
 }
 
+struct SaglikBolumu {
+    sonuc_etiket: gtk::Label,
+    ayrinti_kutu: gtk::Box,
+    bozuk_sektor: AnahtarDegerSatir,
+    calisma_suresi: AnahtarDegerSatir,
+    smart_sicaklik: AnahtarDegerSatir,
+    okunma_zamani: AnahtarDegerSatir,
+}
+
 struct DiskKarti {
+    ad: String,
     model_etiket: gtk::Label,
     boyut_etiket: gtk::Label,
     sicaklik_etiket: gtk::Label,
@@ -42,6 +60,7 @@ struct DiskKarti {
     bolumler_kutu: gtk::Box,
     bolum_kimlikleri: Vec<(String, String)>,
     bolum_satirlari: Vec<BolumSatiri>,
+    saglik: SaglikBolumu,
 }
 
 pub struct DiskSayfasi {
@@ -52,10 +71,14 @@ pub struct DiskSayfasi {
     disk_kartlari: Vec<DiskKarti>,
     baglam: CizimBaglami,
     gecmis_sn: u64,
+    demo: DemoKipi,
+    saglik_depo: DiskSaglikDeposu,
+    saglik_kol: Option<DiskSagligiKolu>,
+    saglik_rx: Option<Receiver<SaglikYaniti>>,
 }
 
 impl DiskSayfasi {
-    pub fn yeni(baglam: CizimBaglami, ayar: &Ayar) -> Self {
+    pub fn yeni(baglam: CizimBaglami, ayar: &Ayar, demo: DemoKipi) -> Self {
         let m = metin(baglam.dil);
         let icerik = gtk::Box::new(gtk::Orientation::Vertical, 16);
 
@@ -74,6 +97,15 @@ impl DiskSayfasi {
 
         let kok = sayfa_sarici(&icerik);
 
+        let (saglik_kol, saglik_rx) = if demo.etkin() {
+            (None, None)
+        } else {
+            match saglik_baslat() {
+                Ok((k, rx)) => (Some(k), Some(rx)),
+                Err(_) => (None, None),
+            }
+        };
+
         Self {
             kok,
             bos_durum,
@@ -82,6 +114,10 @@ impl DiskSayfasi {
             disk_kartlari: Vec::new(),
             baglam,
             gecmis_sn: ayar.gecmis_sn,
+            demo,
+            saglik_depo: DiskSaglikDeposu::yeni(),
+            saglik_kol,
+            saglik_rx,
         }
     }
 
@@ -96,9 +132,28 @@ impl DiskSayfasi {
         self.bos_durum.set_visible(false);
         self.kartlar_kutu.set_visible(true);
 
-        let yeni_kimlikler: Vec<String> = diskler[..adet].iter().map(|d| d.ad.clone()).collect();
-        if self.disk_kimlikleri != yeni_kimlikler {
+        let diskler_degisti = adet != self.disk_kimlikleri.len()
+            || !diskler[..adet]
+                .iter()
+                .zip(&self.disk_kimlikleri)
+                .all(|(d, ad)| d.ad == *ad);
+        if diskler_degisti {
+            let yeni_kimlikler: Vec<String> =
+                diskler[..adet].iter().map(|d| d.ad.clone()).collect();
             self.kartlari_kur(&yeni_kimlikler);
+            if self.saglik_depo.disk_listesi_guncelle(&yeni_kimlikler) {
+                let nesil = self.saglik_depo.nesil();
+                if self.demo.etkin() {
+                    let sorun = matches!(self.demo, DemoKipi::Sorun);
+                    for ad in &yeni_kimlikler {
+                        let s = demo_disk_sagligi(ad, sorun);
+                        self.saglik_depo.sonucu_uygula(nesil, ad, s);
+                    }
+                } else if let Some(ref kol) = self.saglik_kol {
+                    kol.diskleri_bildir(nesil, yeni_kimlikler);
+                }
+            }
+            self.tum_sagliklari_yansit();
         }
 
         let dil = self.baglam.dil;
@@ -288,8 +343,13 @@ impl DiskSayfasi {
             bolumler_kutu.set_visible(false);
             kart.append(&bolumler_kutu);
 
+            // Sağlık bölümü (Bölümler'den sonra)
+            let (saglik_kutu, saglik) = saglik_bolumu_kur(m);
+            kart.append(&saglik_kutu);
+
             self.kartlar_kutu.append(&kart);
             self.disk_kartlari.push(DiskKarti {
+                ad: ad.clone(),
                 model_etiket,
                 boyut_etiket,
                 sicaklik_etiket,
@@ -300,7 +360,17 @@ impl DiskSayfasi {
                 bolumler_kutu,
                 bolum_kimlikleri: Vec::new(),
                 bolum_satirlari: Vec::new(),
+                saglik,
             });
+        }
+    }
+
+    fn tum_sagliklari_yansit(&self) {
+        let dil = self.baglam.dil;
+        let m = metin(dil);
+        for kart in &self.disk_kartlari {
+            let durum = self.saglik_depo.durum(&kart.ad);
+            saglik_bolumu_guncelle(&kart.saglik, &kart.ad, durum, dil, m);
         }
     }
 
@@ -387,6 +457,18 @@ impl Sayfa for DiskSayfasi {
         })
     }
 
+    fn goster(&mut self) {
+        if let Some(ref kol) = self.saglik_kol {
+            kol.gorunurluk_ayarla(true);
+        }
+    }
+
+    fn gizle(&mut self) {
+        if let Some(ref kol) = self.saglik_kol {
+            kol.gorunurluk_ayarla(false);
+        }
+    }
+
     fn guncelle(&mut self, olcum: &Olcum, _ayar: &Ayar) {
         DiskSayfasi::guncelle(self, &olcum.diskler);
     }
@@ -397,6 +479,30 @@ impl Sayfa for DiskSayfasi {
 
     fn temizle(&mut self) {
         DiskSayfasi::temizle(self);
+    }
+
+    fn periyodik_isle(&mut self) -> Option<KenarOzet> {
+        let mut guncellendi = false;
+        if let Some(ref rx) = self.saglik_rx {
+            while let Ok(yanit) = rx.try_recv() {
+                if self
+                    .saglik_depo
+                    .sonucu_uygula(yanit.nesil, &yanit.ad, yanit.sonuc)
+                {
+                    guncellendi = true;
+                }
+            }
+        }
+        if guncellendi {
+            self.tum_sagliklari_yansit();
+        }
+        None
+    }
+
+    fn kapat(&mut self) {
+        if let Some(kol) = self.saglik_kol.take() {
+            kol.kapat();
+        }
     }
 }
 
@@ -539,4 +645,121 @@ fn hiz_gostergesi(nokta_sinifi: &str, baslik: &str) -> (gtk::Box, gtk::Label) {
     kutu.append(&ust);
     kutu.append(&deger);
     (kutu, deger)
+}
+
+fn saglik_bolumu_kur(m: &'static Metin) -> (gtk::Box, SaglikBolumu) {
+    let kutu = gtk::Box::new(gtk::Orientation::Vertical, 8);
+    kutu.set_margin_top(6);
+    kutu.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
+
+    let baslik = gtk::Label::new(None);
+    baslik.set_text(m.disk_saglik_baslik);
+    baslik.set_xalign(0.0);
+    baslik.add_css_class("kart-baslik");
+    kutu.append(&baslik);
+
+    let sonuc_etiket = gtk::Label::new(None);
+    sonuc_etiket.set_text(m.disk_saglik_okunuyor);
+    sonuc_etiket.set_xalign(0.0);
+    sonuc_etiket.set_wrap(true);
+    sonuc_etiket.add_css_class("soluk-yazi");
+    kutu.append(&sonuc_etiket);
+
+    let ayrinti_kutu = gtk::Box::new(gtk::Orientation::Vertical, 4);
+    ayrinti_kutu.set_visible(false);
+
+    let bozuk_sektor = AnahtarDegerSatir::yeni(m.disk_saglik_bozuk_sektor);
+    let calisma_suresi = AnahtarDegerSatir::yeni(m.disk_saglik_calisma_suresi);
+    let smart_sicaklik = AnahtarDegerSatir::yeni(m.disk_saglik_smart_sicaklik);
+    let okunma_zamani = AnahtarDegerSatir::yeni(m.disk_saglik_okunma_zamani);
+
+    ayrinti_kutu.append(&bozuk_sektor.kutu);
+    ayrinti_kutu.append(&calisma_suresi.kutu);
+    ayrinti_kutu.append(&smart_sicaklik.kutu);
+    ayrinti_kutu.append(&okunma_zamani.kutu);
+    kutu.append(&ayrinti_kutu);
+
+    (
+        kutu,
+        SaglikBolumu {
+            sonuc_etiket,
+            ayrinti_kutu,
+            bozuk_sektor,
+            calisma_suresi,
+            smart_sicaklik,
+            okunma_zamani,
+        },
+    )
+}
+
+fn saglik_bolumu_guncelle(
+    b: &SaglikBolumu,
+    disk_adi: &str,
+    durum: &SaglikDurumu,
+    dil: Dil,
+    m: &'static Metin,
+) {
+    let karar = saglik_karari(disk_adi, durum);
+    b.sonuc_etiket.set_text(&karar.cumle(m));
+
+    for sinif in ["durum-normal", "durum-uyari", "durum-kritik", "soluk-yazi"] {
+        b.sonuc_etiket.remove_css_class(sinif);
+    }
+    match karar.onem() {
+        Some(onem) => durum_sinifi_uygula(&b.sonuc_etiket, onem),
+        None => b.sonuc_etiket.add_css_class("soluk-yazi"),
+    }
+
+    let SaglikDurumu::Sonuc(Ok(DiskSagligi::Smart(smart))) = durum else {
+        b.ayrinti_kutu.set_visible(false);
+        return;
+    };
+    if !smart.acik || smart.okunma_sn.is_none() {
+        b.ayrinti_kutu.set_visible(false);
+        return;
+    }
+
+    let mut herhangi_var = false;
+    match smart.bozuk_sektor {
+        Some(n) => {
+            b.bozuk_sektor.ayarla(&n.to_string());
+            herhangi_var = true;
+        }
+        None => b.bozuk_sektor.gizle(),
+    }
+    match smart.calisma_sn {
+        Some(sn) => {
+            b.calisma_suresi.ayarla(&calisma_suresi_bicimle(sn, m));
+            herhangi_var = true;
+        }
+        None => b.calisma_suresi.gizle(),
+    }
+    match smart.sicaklik_c.and_then(temiz_sonlu) {
+        Some(s) => {
+            b.smart_sicaklik.ayarla(&sicaklik(s));
+            herhangi_var = true;
+        }
+        None => b.smart_sicaklik.gizle(),
+    }
+    match smart.okunma_sn {
+        Some(sn) => {
+            b.okunma_zamani.ayarla(&okunma_zamani_bicimle(sn, dil, m));
+            herhangi_var = true;
+        }
+        None => b.okunma_zamani.gizle(),
+    }
+    b.ayrinti_kutu.set_visible(herhangi_var);
+}
+
+fn okunma_zamani_bicimle(unix_sn: u64, dil: Dil, m: &'static Metin) -> String {
+    let Ok(dt) = glib::DateTime::from_unix_local(unix_sn as i64) else {
+        return "—".to_owned();
+    };
+    let ay_i = (dt.month() - 1).clamp(0, 11) as usize;
+    let ay = m.gecmis_aylar.split(',').nth(ay_i).unwrap_or("");
+    let saat = format!("{:02}:{:02}", dt.hour(), dt.minute());
+    match dil {
+        Dil::Tr => format!("{} {ay} {saat}", dt.day_of_month()),
+        Dil::En => format!("{ay} {} {saat}", dt.day_of_month()),
+    }
 }
