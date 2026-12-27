@@ -113,7 +113,7 @@ Ek yetki yalnız isteğe bağlı watt servisinde bulunur; ajan ve pencere normal
 ### 12. Görünüm
 
 Tema: sistem (varsayılan), açık, koyu. Grafik paletleri: Ubuntu, Okyanus, Orman, Neon, Renk körü dostu.
-Seçim `~/.config/sistem-paneli/gorunum.yaml` dosyasında durur.
+Seçim `~/.config/sysblackbox/gorunum.yaml` dosyasında durur.
 
 ### 13. Üst barın görünümü
 
@@ -128,7 +128,7 @@ Pencere bir ana gidip o sırada ne olduğunu gösterir.
 
 - Ayrıntılı katmanda 10 saniyede bir özet: CPU, GPU, RAM, sıcaklıklar, disk, hız kısma durumu.
 - En çok kaynak kullanan birkaç program yalnız seyrek aralıkla ve sıçrama olunca taranır.
-- `~/.local/state/sistem-paneli/` altında, yalnız kullanıcının okuyabildiği (0600), boyu sınırlı dosyalar.
+- `~/.local/state/sysblackbox/` altında, yalnız kullanıcının okuyabildiği (0600), boyu sınırlı dosyalar.
   Diske toplu yazılır. Program adı tutulur, komut satırı tutulmaz. Kayıt bilgisayardan çıkmaz.
 - Pencere dosyaları doğrudan okur; soket tek yönlü kalır. Kayıt ayardan kapatılabilir ve panelden silinebilir.
 
@@ -204,7 +204,7 @@ Hazır olduğu halde işlemci bekleyen programlar: `/proc/PID/schedstat` içinde
 Amaç, ROS'taki bir aksamayı bilgisayarın o anki durumuna bağlamak: "lidar 10 Hz'den 6 Hz'e düştü, o anda
 işlemci ısınıp hız kısmıştı."
 
-- **Ayrı paket:** `sistem-paneli-ros`. Ana program ROS'a bağlanmaz; köprü ayrı süreçtir, kurulu değilse
+- **Ayrı paket:** `sysblackbox-ros`. Ana program ROS'a bağlanmaz; köprü ayrı süreçtir, kurulu değilse
   sayfa görünmez. İlk hedef ROS 2 Humble.
 - **Köprü yalnız gerekince çalışır:** sayfa açıkken ya da kullanıcı ROS kaydını açtıysa.
 - **Node listesi:** ad, yayınladığı/dinlediği topic'ler, CPU, RAM, kaybolma anı. Bir süreçte birden çok node
@@ -292,7 +292,7 @@ Tahmindir, 1. aşamanın sonunda ölçülüp kesinleşecek:
    özellikler çoğalmadan önce yapılır
 4. **Kara kutu**, **"Neden yavaşladı?"**, Özet sayfası, işlemci bekleme gecikmesi, iki zamanı karşılaştırma
 5. **Küçük eklemeler:** ağ ve fan, konteyner sayfası, disk sağlığı, pil yıpranması, sistem raporu, oyun modu
-6. **İlk yayın (0.1):** `sudo apt install ./sistem-paneli.deb` ile kurulan tek paket, README, lisans, public repo
+6. **İlk yayın (0.1):** `sudo apt install ./sysblackbox.deb` ile kurulan tek paket, README, lisans, public repo
 7. **Robotik (0.2):** ROS 2 köprüsü, node ve topic sayfası, mesaj yaşı, kara kutuya ROS kaydı
 8. **Oyun:** FPS grafiği, oyun raporu, yüzen gösterge, pil dedektifi, isteğe bağlı bildirimler
 9. **Watt servisi**, ardından PPA
