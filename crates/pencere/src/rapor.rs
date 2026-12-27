@@ -295,10 +295,13 @@ fn rapor_penceresi_kur(
     // Esc tuşu pencereyi kapatır
     let tus_denetleyici = gtk::EventControllerKey::new();
     {
-        let p = pencere.clone();
+        // Güçlü tutulursa pencere kendi denetleyicisi üzerinden kendini tutar ve kapanınca bırakılmaz.
+        let p = pencere.downgrade();
         tus_denetleyici.connect_key_pressed(move |_, tus, _, _| {
             if tus == gdk::Key::Escape {
-                p.close();
+                if let Some(p) = p.upgrade() {
+                    p.close();
+                }
                 glib::Propagation::Stop
             } else {
                 glib::Propagation::Proceed
