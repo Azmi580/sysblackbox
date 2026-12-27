@@ -4,12 +4,15 @@
 //! bellekte birikir, yaklaşık dakikada bir yazılır. Saat değişirse ya da bilgisayar uyuyup
 //! uyanırsa açık kayıtlar kapatılır; hiçbir kayıt boşluğun iki yanını birleştirmez.
 
+mod disk_programlari;
 mod programlar;
 mod yazici;
 
-use ortak::ayar::KaraKutuAyari;
-use ortak::kayit::{birlestir, kayit_klasoru, Katman, Kayit, RosKaydi};
+use disk_programlari::{DiskKaynagi, DiskProgramlari};
+use ortak::ayar::{Ayar, KaraKutuAyari, TeshisAyari};
+use ortak::kayit::{birlestir, kayit_klasoru, DiskProgrami, Katman, Kayit, RosKaydi};
 use ortak::olcum::AjanSatiri;
+use ortak::teshis::disk_bekliyor;
 use programlar::{ProgramKaynagi, Programlar};
 use std::path::PathBuf;
 use std::time::Duration;
@@ -22,8 +25,11 @@ const EN_COK_BEKLEYEN: usize = 400;
 
 pub struct KaraKutu {
     ayar: KaraKutuAyari,
+    /// Yalnız disk beklemesinin eşikleri için.
+    teshis: TeshisAyari,
     yazici: Yazici,
     kaynak: Box<dyn ProgramKaynagi>,
+    disk_kaynagi: Box<dyn DiskKaynagi>,
     onceki: Option<An>,
     /// Henüz ayrıntılı kayda dönmemiş ölçümler.
     ornekler: Vec<Kayit>,
@@ -49,22 +55,29 @@ struct An {
 
 impl KaraKutu {
     /// Ayardan kapalıysa ya da kayıt yeri yoksa `None`; o zaman hiçbir şey yazılmaz ve taranmaz.
-    pub fn ac(ayar: &KaraKutuAyari) -> Option<Self> {
-        if !ayar.acik {
+    pub fn ac(ayar: &Ayar) -> Option<Self> {
+        if !ayar.kara_kutu.acik {
             return None;
         }
         let Some(klasor) = kayit_klasoru() else {
             eprintln!("HOME ve XDG_STATE_HOME yok: kara kutu kapalı");
             return None;
         };
-        Some(Self::yeni(ayar, klasor, Box::new(Programlar::yeni())))
+        Some(Self::yeni(ayar, klasor, Box::new(Programlar::yeni()), Box::new(DiskProgramlari::yeni())))
     }
 
-    fn yeni(ayar: &KaraKutuAyari, klasor: PathBuf, kaynak: Box<dyn ProgramKaynagi>) -> Self {
+    fn yeni(
+        ayar: &Ayar,
+        klasor: PathBuf,
+        kaynak: Box<dyn ProgramKaynagi>,
+        disk_kaynagi: Box<dyn DiskKaynagi>,
+    ) -> Self {
         KaraKutu {
-            ayar: ayar.clone(),
-            yazici: Yazici::yeni(klasor, ayar),
+            ayar: ayar.kara_kutu.clone(),
+            teshis: ayar.teshis.clone(),
+            yazici: Yazici::yeni(klasor, &ayar.kara_kutu),
             kaynak,
+            disk_kaynagi,
             onceki: None,
             ornekler: Vec::new(),
             ayrintilar: Vec::new(),
@@ -126,8 +139,26 @@ impl KaraKutu {
                 self.son_tarama = gecen;
             }
         }
+        k.disk_programi = self.diski_yoran(&k, tarama_ani.is_some());
         self.ayrintilar.push(k.clone());
         sinirli_ekle(&mut self.ayrinti_bekleyen, k);
+    }
+
+    /// Süreçlere yalnız disk beklenirken, ayrıntılı kayıt başına bir kez bakılır. İlk bakış başlangıçtır;
+    /// sonuç sonraki kayıtta çıkar. Görülen trafik azsa pay da düşük kalır.
+    fn diski_yoran(&mut self, k: &Kayit, taranabilir: bool) -> Option<DiskProgrami> {
+        if !taranabilir || !disk_bekliyor(k, &self.teshis) {
+            self.disk_kaynagi.birak();
+            return None;
+        }
+        let programlar = self.disk_kaynagi.tara()?;
+        let hiz = [k.disk_okuma_sn, k.disk_yazma_sn].into_iter().flatten().map(|d| d.ort).sum::<f64>();
+        let toplam = hiz * k.sure_ms as f64 / 1000.0;
+        if toplam <= 0.0 {
+            return None;
+        }
+        let (ad, bayt) = programlar.into_iter().max_by_key(|(_, b)| *b).unwrap_or_default();
+        Some(DiskProgrami { ad, pay: (bayt as f64 * 100.0 / toplam).min(100.0) })
     }
 
     fn sicradi(&mut self, k: &Kayit) -> bool {
@@ -212,7 +243,6 @@ fn sinirli_ekle(liste: &mut Vec<Kayit>, k: Kayit) {
 mod testler {
     use super::*;
     use crate::gecici::GeciciKlasor;
-    use ortak::ayar::Ayar;
     use ortak::kayit::{oku, sil, Deger, Hiz, KaybolanDugum, Program, TopicKaydi};
     use ortak::olcum::{AjanOlcumu, Cekirdek, Cpu, Olcum};
     use std::cell::Cell;
@@ -227,6 +257,24 @@ mod testler {
         fn tara(&mut self) -> Vec<Program> {
             self.0.set(self.0.get() + 1);
             vec![Program { ad: "sahte".into(), cpu: Deger::tek(f64::from(self.0.get())), ..Default::default() }]
+        }
+    }
+
+    /// Her taramada aynı programı verir; ilki başlangıçtır.
+    #[derive(Default)]
+    struct SahteDisk {
+        basladi: bool,
+        tarama: Rc<Cell<u32>>,
+    }
+
+    impl DiskKaynagi for SahteDisk {
+        fn tara(&mut self) -> Option<Vec<(String, u64)>> {
+            self.tarama.set(self.tarama.get() + 1);
+            std::mem::replace(&mut self.basladi, true).then(|| vec![("az".into(), 10), ("rsync".into(), 600_000)])
+        }
+
+        fn birak(&mut self) {
+            self.basladi = false;
         }
     }
 
@@ -247,8 +295,9 @@ mod testler {
         fn yeni(g: &GeciciKlasor) -> Self {
             let klasor = g.yol().join("durum/sysblackbox");
             let tarama = Rc::new(Cell::new(0));
-            let ayar = Ayar::metinden("").kara_kutu;
-            let kutu = KaraKutu::yeni(&ayar, klasor.clone(), Box::new(SahteKaynak(tarama.clone())));
+            let ayar = Ayar::metinden("");
+            let kaynak = Box::new(SahteKaynak(tarama.clone()));
+            let kutu = KaraKutu::yeni(&ayar, klasor.clone(), kaynak, Box::new(SahteDisk::default()));
             // Dosyaların yazılış zamanı gerçek saatten gelir; deneme de şimdiden başlar.
             let duvar = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs();
             Deneme { kutu: Some(kutu), tarama, klasor, gecen: 0, duvar, ros: None, tamamlanan: Vec::new() }
@@ -323,6 +372,38 @@ mod testler {
         d.kutu = None;
         let sureler: Vec<u64> = d.oku(Katman::Ayrinti).iter().map(|k| k.program_sure_ms).filter(|s| *s > 0).collect();
         assert_eq!(sureler, [30_000, 30_000, 30_000, 10_000, 30_000]);
+    }
+
+    #[test]
+    fn diski_yoran_program_yalniz_baskida_aranir() {
+        use ortak::olcum::{Baski, Disk, Zorlanma};
+        let g = GeciciKlasor::yeni();
+        let tarama = Rc::new(Cell::new(0));
+        let disk = Box::new(SahteDisk { tarama: tarama.clone(), ..Default::default() });
+        let ayar = Ayar::metinden("");
+        let mut kutu = KaraKutu::yeni(&ayar, g.yol().join("d"), Box::new(SahteKaynak(Rc::default())), disk);
+        let (mut sn, mut kayitlar) = (0, Vec::new());
+        let mut ilerle = |sure: u64, baski: f32| {
+            for _ in 0..sure {
+                let diskler = vec![Disk { yazma_bayt_sn: 100_000, ..Default::default() }];
+                let olcum = Olcum { zaman_ms: (1_000_000 + sn) * 1000, diskler, ..Default::default() };
+                let disk_baski = Some(Baski { bir_kismi: baski, tamami: None });
+                let ajan = AjanOlcumu { olcum, zorlanma: Zorlanma { disk_baski, ..Default::default() } };
+                kayitlar.extend(kutu.ekle(&AjanSatiri { ajan, ..Default::default() }, None, Duration::from_secs(sn)));
+                sn += 1;
+            }
+        };
+        ilerle(31, 0.0);
+        assert_eq!(tarama.get(), 0);
+        ilerle(30, 50.0);
+        assert_eq!(tarama.get(), 3);
+        ilerle(10, 0.0);
+        ilerle(10, 50.0);
+        assert_eq!(tarama.get(), 4);
+        // Baskının ilk kaydı başlangıçtır. Pay bütün disk trafiğine göredir: 600 KB / 1 MB.
+        let paylar: Vec<_> = kayitlar.iter().map(|k| k.disk_programi.as_ref().map(|p| (p.ad.as_str(), p.pay))).collect();
+        let r = Some(("rsync", 60.0));
+        assert_eq!(paylar, [None, None, None, None, r, r, None, None]);
     }
 
     #[test]
@@ -462,6 +543,6 @@ mod testler {
 
     #[test]
     fn kapaliyken_acilmaz() {
-        assert!(KaraKutu::ac(&Ayar::metinden("kara_kutu: {acik: false}").kara_kutu).is_none());
+        assert!(KaraKutu::ac(&Ayar::metinden("kara_kutu: {acik: false}")).is_none());
     }
 }

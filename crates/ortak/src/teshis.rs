@@ -17,7 +17,7 @@
 pub mod ros;
 
 use crate::ayar::TeshisAyari;
-use crate::kayit::{birlestir, Deger, GpuKaydi, Kayit, Program};
+use crate::kayit::{birlestir, disk_programini_birlestir, Deger, GpuKaydi, Kayit, Program};
 use crate::olcum::AjanOlcumu;
 
 /// Sıra, eşit önemde hangisinin önce söyleneceğini belirler.
@@ -78,7 +78,7 @@ pub struct Sonuc {
     pub sure_sn: f64,
     /// En önemlisi başta; okunamayan ölçü listede yoktur.
     pub kanit: Vec<Kanit>,
-    /// Yalnız `CpuDoygun`: yükün çoğunu yapan program. Belirgin değilse `None`.
+    /// `CpuDoygun` ve `DiskBekleme`: yükün çoğunu yapan program. Belirgin değilse `None`.
     pub program: Option<String>,
     /// GPU sonuçlarında kartın `Olcum::gpular` içindeki sırası.
     pub gpu: Option<usize>,
@@ -148,6 +148,14 @@ fn en_az(d: Option<Deger>, esik: u64) -> bool {
     d.is_some_and(|d| d.ort >= esik as f64)
 }
 
+/// Bu kayıtta programlar diski bekliyor mu? Bekleme ölçülemiyorsa diskin meşguliyetine bakılır.
+pub fn disk_bekliyor(k: &Kayit, a: &TeshisAyari) -> bool {
+    match k.disk_baski {
+        Some(_) => en_az(k.disk_baski, a.disk_bekleme_yuzde),
+        None => en_az(k.disk_mesgul, a.disk_mesgul_yuzde),
+    }
+}
+
 fn kanit(liste: impl IntoIterator<Item = (Olcu, Option<f64>)>) -> Vec<Kanit> {
     liste.into_iter().filter_map(|(olcu, d)| Some(Kanit { olcu, deger: d? })).collect()
 }
@@ -208,10 +216,10 @@ impl Bakis<'_> {
 
     fn disk(&self) -> Option<Sonuc> {
         let a = self.a;
-        let sure = self.suren(|k| match k.disk_baski {
-            Some(_) => en_az(k.disk_baski, a.disk_bekleme_yuzde),
-            None => en_az(k.disk_mesgul, a.disk_mesgul_yuzde),
-        })?;
+        let bekliyor = |k: &Kayit| disk_bekliyor(k, a);
+        let sure = self.suren(bekliyor)?;
+        let suclu = disk_programini_birlestir(self.kayitlar.iter().filter(|k| bekliyor(k)))
+            .filter(|p| p.pay >= a.disk_program_payi_yuzde as f64);
         let o = self.ozet;
         let onem = self.bekleme_onemi(o.disk_baski, a.disk_bekleme_yuzde);
         let kanit = kanit([
@@ -219,7 +227,8 @@ impl Bakis<'_> {
             (Olcu::DiskMesgulYuzde, ort(o.disk_mesgul)),
             (Olcu::DiskHiziBaytSn, topla(o.disk_okuma_sn, o.disk_yazma_sn)),
         ]);
-        Some(self.sonuc(Tur::DiskBekleme, onem, sure, kanit))
+        let program = suclu.map(|p| p.ad);
+        Some(Sonuc { program, ..self.sonuc(Tur::DiskBekleme, onem, sure, kanit) })
     }
 
     /// Kısma kısa aralıklarla gelir; süre koşulu, payı eşiği aşan kayıtların süresine uygulanır.
@@ -404,6 +413,31 @@ mod testler {
         assert_eq!(deger(&suclu(60.0), Olcu::ProgramCpuYuzde), Some(60.0));
         // Yük dağınıksa kimse suçlanmaz.
         assert_eq!(suclu(24.0).program, None);
+    }
+
+    #[test]
+    fn diski_yoran_programin_adi() {
+        use crate::kayit::DiskProgrami;
+        let ad = |paylar: [Option<(&str, f64)>; 6]| {
+            let k = dizi(6, |i, k| {
+                k.disk_baski = d(40.0);
+                k.disk_programi = paylar[i as usize].map(|(ad, pay)| DiskProgrami { ad: ad.into(), pay });
+            });
+            let s = teshis(&k, &ayar());
+            assert_eq!((s.len(), s[0].tur), (1, Tur::DiskBekleme));
+            s[0].program.clone()
+        };
+        // Bakılmayan kayıt payı düşürmez; belirsizse ad verilmez.
+        assert_eq!(ad([None, Some(("rsync", 60.0)), Some(("rsync", 40.0)), None, None, None]).as_deref(), Some("rsync"));
+        assert_eq!(ad([None, Some(("rsync", 49.0)), None, None, None, None]), None);
+        assert_eq!(ad([None, Some(("a", 80.0)), Some(("b", 80.0)), None, None, None]), None);
+        assert_eq!(ad([None; 6]), None);
+        // Disk beklemezken görülen program sayılmaz.
+        let k = dizi(6, |i, k| {
+            k.disk_baski = d(if i < 3 { 0.0 } else { 40.0 });
+            k.disk_programi = (i == 0).then(|| DiskProgrami { ad: "eski".into(), pay: 99.0 });
+        });
+        assert_eq!(teshis(&k, &ayar())[0].program, None);
     }
 
     #[test]
