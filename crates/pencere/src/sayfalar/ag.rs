@@ -10,7 +10,7 @@ use ortak::ayar::Ayar;
 use ortak::metin::{doldur, metin, Dil, Metin};
 use ortak::olcum::{AgArayuzu, AgTuru, AjanSatiri};
 
-use crate::bicim::{hiz, ondalik, pencere_suresi};
+use crate::bicim::{hiz, hiz_birimi, ondalik, pencere_suresi};
 use crate::gecmis::EN_COK_AG;
 use crate::grafik::{cizgi_grafik_ciz, CizgiGrafikAyar};
 use crate::renk::RenkPaleti;
@@ -242,7 +242,7 @@ impl Sayfa for AgSayfasi {
             let Ok(gecmis) = b.gecmis.try_borrow() else {
                 return;
             };
-            let ayar = CizgiGrafikAyar::mini_otomatik(64.0 * 1024.0);
+            let ayar = CizgiGrafikAyar::mini_otomatik(100_000.0);
             cizgi_grafik_ciz(
                 cr,
                 w,
@@ -360,9 +360,9 @@ fn kartlari_kur(
                 };
                 if let Some(ag) = gecmis.ag_gecmisi(&arayuz_adi) {
                     let en_buyuk = ag.indirme.en_buyuk().max(ag.yukleme.en_buyuk()) as f64;
-                    let tavan_deger = (en_buyuk.max(64.0 * 1024.0)) * 1.1;
+                    let tavan_deger = (en_buyuk.max(100_000.0)) * 1.1;
                     let ayar = CizgiGrafikAyar::otomatik_buyuk(
-                        64.0 * 1024.0,
+                        100_000.0,
                         Some(hiz(tavan_deger as u64, b.dil)),
                     );
                     cizgi_grafik_ciz(
@@ -439,22 +439,10 @@ fn hiz_gostergesi(nokta_sinifi: &str, baslik: &str) -> (gtk::Box, gtk::Label) {
 
 /// 235 px kenar çubuğunda mini grafikle birlikte kesilmeden sığan ortak birimli kısa ağ özeti.
 ///
-/// Ör. `↓2,4 ↑0,5 MB/s`. Küçük ama sıfırdan büyük hızlar yanıltıcı `0` yerine `<0,1` / `<0.1` yazılır.
+/// `bicim::hiz` ile aynı 1000 tabanlı birimi paylaşır; ör. `↓2,4 ↑0,5 MB/s`.
+/// Küçük ama sıfırdan büyük hızlar yanıltıcı `0` yerine `<0,1` / `<0.1` yazılır.
 pub fn ag_kenar_hiz_ozeti(indirme: u64, yukleme: u64, dil: Dil) -> String {
-    const KB: f64 = 1024.0;
-    const MB: f64 = KB * 1024.0;
-    const GB: f64 = MB * 1024.0;
-
-    let buyuk = indirme.max(yukleme) as f64;
-    let (bolen, birim) = if buyuk >= GB {
-        (GB, "GB/s")
-    } else if buyuk >= MB {
-        (MB, "MB/s")
-    } else if buyuk >= KB {
-        (KB, "KB/s")
-    } else {
-        (1.0, "B/s")
-    };
+    let (bolen, birim, _) = hiz_birimi(indirme.max(yukleme));
 
     let parca = |ham: u64| -> String {
         if ham == 0 {
@@ -485,24 +473,30 @@ mod testler {
 
     #[test]
     fn ag_kenar_ozeti_ortak_birimle_kisa_ve_yaniltici_sifirsiz() {
-        // 2,4 MB/s indirme + ~487,5 KB/s yükleme
-        let ind = (2.4 * 1024.0 * 1024.0) as u64;
-        let yuk = (487.5 * 1024.0) as u64;
+        // 2,4 MB/s indirme + 487,5 KB/s yükleme (1000 tabanlı, bicim::hiz ile uyumlu)
+        let ind = 2_400_000_u64;
+        let yuk = 487_500_u64;
         assert_eq!(ag_kenar_hiz_ozeti(ind, yuk, Dil::Tr), "↓2,4 ↑0,5 MB/s");
         assert_eq!(ag_kenar_hiz_ozeti(ind, yuk, Dil::En), "↓2.4 ↑0.5 MB/s");
 
+        // 10.000.000 B/sn için kenar ile sayfa aynı sayıyı gösterir
+        assert_eq!(hiz(10_000_000, Dil::Tr), "10,0 MB/s");
+        assert_eq!(ag_kenar_hiz_ozeti(10_000_000, 0, Dil::Tr), "↓10,0 ↑0 MB/s");
+        assert_eq!(hiz(10_000_000, Dil::En), "10.0 MB/s");
+        assert_eq!(ag_kenar_hiz_ozeti(10_000_000, 0, Dil::En), "↓10.0 ↑0 MB/s");
+
         // Büyük farkta küçük ama sıfır olmayan değer yanıltıcı 0,0 olmaz
         assert_eq!(
-            ag_kenar_hiz_ozeti(50 * 1024 * 1024, 10 * 1024, Dil::Tr),
+            ag_kenar_hiz_ozeti(50_000_000, 10_000, Dil::Tr),
             "↓50,0 ↑<0,1 MB/s"
         );
         assert_eq!(
-            ag_kenar_hiz_ozeti(50 * 1024 * 1024, 10 * 1024, Dil::En),
+            ag_kenar_hiz_ozeti(50_000_000, 10_000, Dil::En),
             "↓50.0 ↑<0.1 MB/s"
         );
 
         // Gerçek sıfırlar 0 kalır
         assert_eq!(ag_kenar_hiz_ozeti(0, 0, Dil::Tr), "↓0 ↑0 B/s");
-        assert_eq!(ag_kenar_hiz_ozeti(150 * 1024 * 1024, 0, Dil::Tr), "↓150 ↑0 MB/s");
+        assert_eq!(ag_kenar_hiz_ozeti(150_000_000, 0, Dil::Tr), "↓150 ↑0 MB/s");
     }
 }

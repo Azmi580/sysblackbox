@@ -115,21 +115,31 @@ pub fn bayt(deger: u64, dil: Dil) -> String {
     }
 }
 
-/// Bayt/saniye hızını ondalık (KB/s, MB/s, GB/s) birimle biçimler.
-pub fn hiz(bayt_sn: u64, dil: Dil) -> String {
+/// Bayt/saniye hızı için ondalık (1000 tabanlı) bölen, birim ve ondalık basamak sayısını seçer.
+pub fn hiz_birimi(bayt_sn: u64) -> (f64, &'static str, usize) {
     const KB: f64 = 1_000.0;
     const MB: f64 = 1_000_000.0;
     const GB: f64 = 1_000_000_000.0;
 
     let d = bayt_sn as f64;
     if d >= GB {
-        format!("{} GB/s", ondalik(d / GB, 2, dil))
+        (GB, "GB/s", 2)
     } else if d >= MB {
-        format!("{} MB/s", ondalik(d / MB, 1, dil))
+        (MB, "MB/s", 1)
     } else if d >= KB {
-        format!("{} KB/s", ondalik(d / KB, 1, dil))
+        (KB, "KB/s", 1)
     } else {
-        format!("{bayt_sn} B/s")
+        (1.0, "B/s", 0)
+    }
+}
+
+/// Bayt/saniye hızını ondalık (KB/s, MB/s, GB/s) birimle biçimler.
+pub fn hiz(bayt_sn: u64, dil: Dil) -> String {
+    let (bolen, birim, basamak) = hiz_birimi(bayt_sn);
+    if bolen <= 1.0 {
+        format!("{bayt_sn} {birim}")
+    } else {
+        format!("{} {birim}", ondalik(bayt_sn as f64 / bolen, basamak, dil))
     }
 }
 
