@@ -232,7 +232,7 @@ class Kopru:
             i = aktif[isaretci]
             for _ in range(BIR_UYANISTA_EN_COK):
                 try:
-                    sonuc = i.abonelik.handle.take_message(i.mesaj_sinifi, True)
+                    sonuc = self.ros.mesaj_al(i.abonelik, i.mesaj_sinifi)
                 except Exception as h:
                     log(f"mesaj alınamadı: {type(h).__name__}")
                     break
@@ -253,7 +253,7 @@ class Kopru:
         k = self.ayar["kesif"]
         self.tur_no += 1
         dugum = self.ros.dugum
-        kendi = dugum.get_fully_qualified_name()
+        kendi = cekirdek.tam_ad(dugum.get_name(), dugum.get_namespace())
 
         sayilar = {}
         for ad, uzay in dugum.get_node_names_and_namespaces():
@@ -289,7 +289,8 @@ class Kopru:
         self.clock_yayinci = topicler.get("/clock", {}).get("yayinci_sayisi", 0)
 
         for sahip in sayilar:
-            if sahip not in self.servisler or self.tur_no % k["servis_turu"] == 0:
+            # Node, servislerinden önce keşfedilebilir; boş liste bu yüzden her tur yeniden sorulur.
+            if not self.servisler.get(sahip) or self.tur_no % k["servis_turu"] == 0:
                 try:
                     self.servisler[sahip] = {
                         a for a, _ in dugum.get_service_names_and_types_by_node(*sahip)}
@@ -385,7 +386,7 @@ class Kopru:
             e = self.eslesme.get(s)
             if e and e.pid:
                 surecte[e.pid] = surecte.get(e.pid, 0) + 1
-        sahipler = {cekirdek.tam_ad(*s): s for s in self.eslesme} | adlar
+        sahipler = {**{cekirdek.tam_ad(*s): s for s in self.eslesme}, **adlar}
         ogeler = []
         for tam, k in sorted(self.takip.kayitlar.items()):
             sahip = sahipler.get(tam)

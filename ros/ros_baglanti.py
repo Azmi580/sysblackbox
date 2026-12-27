@@ -7,17 +7,30 @@ from ament_index_python import get_resource
 from rclpy.impl.implementation_singleton import rclpy_implementation
 from rclpy.node import Node
 from rclpy.parameter import Parameter
-from rclpy.qos import (QoSCompatibility, QoSDurabilityPolicy, QoSHistoryPolicy, QoSProfile,
-                       QoSReliabilityPolicy, qos_check_compatible)
-from rclpy.signals import SignalHandlerOptions
+from rclpy.qos import QoSDurabilityPolicy, QoSHistoryPolicy, QoSProfile, QoSReliabilityPolicy
 from rosidl_runtime_py.utilities import get_message
 
+import eski_rclpy
 from cekirdek import tip_paketi
 
 try:
     from rclpy.event_handler import SubscriptionEventCallbacks
 except ImportError:  # Humble'da modülün adı farklı.
     from rclpy.qos_event import SubscriptionEventCallbacks
+
+try:
+    from rclpy.qos import QoSCompatibility, qos_check_compatible
+
+    def _uyumlu(yayin, abone):
+        return qos_check_compatible(yayin, abone)[0] != QoSCompatibility.ERROR
+except ImportError:  # Foxy
+    _uyumlu = eski_rclpy.qos_uyumlu
+
+try:
+    from rclpy.signals import SignalHandlerOptions
+    _SINYAL = {"signal_handler_options": SignalHandlerOptions.NO}
+except ImportError:  # Foxy ve Galactic: sinyale yalnız executor dokunur, köprü onu kullanmaz.
+    _SINYAL = {}
 
 # Bu süreden uzun deadline "yok" demektir (DDS sonsuzu çok büyük bir sayıyla anlatır).
 _SONSUZ_NS = 10**9 * 86400 * 365
@@ -37,8 +50,7 @@ class _SessizDugum(Node):
 
 class RosBaglanti:
     def __init__(self):
-        rclpy.init(args=["--ros-args", "--disable-rosout-logs", "--disable-external-lib-logs"],
-                   signal_handler_options=SignalHandlerOptions.NO)
+        rclpy.init(args=["--ros-args", "--disable-rosout-logs", "--disable-external-lib-logs"], **_SINYAL)
         # Alt çizgiyle başlayan node ROS araçlarında gizli sayılır.
         # Jazzy ve sonrası her node'a tür açıklama servisi ekler; o da kapatılır. Humble bu ayarı yok sayar.
         self.dugum = _SessizDugum(f"_sysblackbox_kopru_{os.getpid()}", use_global_arguments=False,
@@ -50,9 +62,16 @@ class RosBaglanti:
         return {
             "ros": os.environ.get("ROS_DISTRO"),
             "rmw": rclpy.get_rmw_implementation_identifier(),
-            "domain": self.dugum.context.get_domain_id(),
+            "domain": self._domain(),
             "yalniz_yerel": os.environ.get("ROS_LOCALHOST_ONLY") == "1",
         }
+
+    def _domain(self):
+        try:
+            return self.dugum.context.get_domain_id()
+        except AttributeError:  # Foxy
+            no = os.environ.get("ROS_DOMAIN_ID", "")
+            return int(no) if no.isdigit() else 0
 
     def kapat(self):
         self.dugum.destroy_node()
@@ -85,19 +104,29 @@ class RosBaglanti:
 
     def bekleme_kumesi(self, sayi):
         """Executor yerine: her mesajda bütün listeyi yeniden kurmadığı için hızlı topic'te çok daha az CPU."""
+        if not hasattr(rclpy_implementation, "WaitSet"):  # Foxy
+            return eski_rclpy.BeklemeKumesi(sayi, self.dugum.context)
         return rclpy_implementation.WaitSet(sayi, 0, 0, 0, 0, 0, self.dugum.context.handle)
+
+    @staticmethod
+    def mesaj_al(abonelik, sinif):
+        """`(ham bayt, bilgi)`; bekleyen mesaj yoksa None."""
+        tutamac = abonelik.handle
+        if not hasattr(tutamac, "take_message"):  # Foxy
+            return eski_rclpy.mesaj_al(tutamac, sinif)
+        return tutamac.take_message(sinif, True)
 
     @staticmethod
     def qos_ozeti(q):
         bilinmiyor = q.history in (QoSHistoryPolicy.UNKNOWN, QoSHistoryPolicy.SYSTEM_DEFAULT)
         deadline = q.deadline.nanoseconds
         return {
-            "guvenilirlik": q.reliability.name.lower(),
-            "kalicilik": q.durability.name.lower(),
-            "gecmis": None if bilinmiyor else q.history.name.lower(),
+            "guvenilirlik": eski_rclpy.politika_adi(q.reliability),
+            "kalicilik": eski_rclpy.politika_adi(q.durability),
+            "gecmis": None if bilinmiyor else eski_rclpy.politika_adi(q.history),
             "derinlik": None if bilinmiyor else q.depth,
             "deadline_ms": deadline / 1e6 if 0 < deadline < _SONSUZ_NS else None,
-            "canlilik": q.liveliness.name.lower(),
+            "canlilik": eski_rclpy.politika_adi(q.liveliness),
         }
 
     def qos_uyumlu(self, yayin_anahtar, yayin, abone_anahtar, abone):
@@ -105,7 +134,7 @@ class RosBaglanti:
         if anahtar not in self._uyum:
             if len(self._uyum) > 1000:
                 self._uyum.clear()
-            self._uyum[anahtar] = qos_check_compatible(yayin, abone)[0] != QoSCompatibility.ERROR
+            self._uyum[anahtar] = _uyumlu(yayin, abone)
         return self._uyum[anahtar]
 
     @staticmethod
