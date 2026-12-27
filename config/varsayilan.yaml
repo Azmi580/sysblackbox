@@ -61,6 +61,10 @@ kara_kutu:
   # Birden çok ROS kuruluysa hangisi kullanılsın: noetic, foxy, humble, jazzy... Robotik sayfasını da etkiler.
   # Boşsa yüklü ortam, yoksa kurulu en yeni ROS 2, o da yoksa Noetic. Tek başına bir satıra yazılmalı.
   ros_dagitimi:
+  # Topic'in beklenen hızı, Hz (0.01-10000), en çok 32 topic; geçersiz ve fazla olan atlanır. İsteğe bağlı:
+  # yazılmayan topic'in hızı izlenerek öğrenilir. Topic hep yavaşsa öğrenme bunu anlayamaz, hızı burada ver.
+  # Robotik sayfasını da etkiler. Kullanmak için kendi ayar.yaml dosyana baştaki # olmadan yaz.
+  # ros_beklenen_hz: {"/scan": 10, "/robot/odom": 50}
 
 teshis:
   # "Neden yavaşladı?" eşikleri. Bir neden, son pencere_sn içinde toplam en_az_sn sürmedikçe söylenmez.

@@ -1,6 +1,7 @@
 use crate::metin::DilSecimi;
 use crate::olcum::{GpuEki, GpuSatici};
 use serde_yaml_ng::Value;
+use std::collections::BTreeMap;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 
@@ -9,6 +10,8 @@ const EN_BUYUK_DOSYA: u64 = 64 * 1024;
 /// ROS köprüsü aynı anda en çok bu kadar topic dinler.
 pub const EN_COK_ROS_TOPIC: usize = 8;
 const EN_UZUN_ROS_TOPIC: usize = 256;
+const EN_COK_BEKLENEN_HZ: usize = 32;
+const BEKLENEN_HZ_ARALIGI: std::ops::RangeInclusive<f64> = 0.01..=10_000.0;
 const EN_BUYUK_ROS_DOMAIN: u32 = 232;
 
 #[derive(Debug, Clone, PartialEq)]
@@ -112,6 +115,9 @@ pub struct TeshisAyari {
     pub ros_en_az_sn: u64,
     pub ros_pay_sn: u64,
     pub ros_eslik_sn: u64,
+    /// Dosyada `kara_kutu.ros_beklenen_hz`. Topic'in tam adı -> beklenen Hz; olmayan topic'te hız öğrenilir.
+    /// Robotik sayfası da bunu kullanır.
+    pub ros_beklenen_hz: BTreeMap<String, f64>,
 }
 
 /// Alanların açıklaması `config/varsayilan.yaml` dosyasında.
@@ -186,6 +192,7 @@ impl Ayar {
             let no = d.get("kara_kutu")?.get("ros_domain_id")?.as_u64()?;
             u32::try_from(no).ok().filter(|n| *n <= EN_BUYUK_ROS_DOMAIN)
         };
+        let ros_beklenen_hz = |d: &Value| Some(topic_hizlari(d.get("kara_kutu")?.get("ros_beklenen_hz")?.as_mapping()?));
         let bildirim_acik = |d: &Value| d.get("bildirim")?.get("acik")?.as_bool();
         let kutu = |ad: &str, az: u64, cok: u64| sayi("kara_kutu", ad, az, cok);
         let teshis = |ad: &str, az: u64, cok: u64| sayi("teshis", ad, az, cok);
@@ -249,6 +256,7 @@ impl Ayar {
                 ros_en_az_sn: teshis("ros_en_az_sn", 5, 600),
                 ros_pay_sn: teshis("ros_pay_sn", 0, 60),
                 ros_eslik_sn: teshis("ros_eslik_sn", 5, 600),
+                ros_beklenen_hz: ros_beklenen_hz(&k).unwrap_or_default(),
             },
             bildirim: BildirimAyari {
                 acik: bildirim_acik(&k)
@@ -275,6 +283,15 @@ fn topic_listesi(liste: &[Value]) -> Vec<String> {
         }
     }
     sonuc
+}
+
+/// Geçersiz ad ya da hız atlanır, ötekiler alınır; sınırı aşanlarda dosyada önce yazılan kalır.
+fn topic_hizlari(esleme: &serde_yaml_ng::Mapping) -> BTreeMap<String, f64> {
+    let gecerli = |(t, hz): (&Value, &Value)| {
+        let t = t.as_str().filter(|t| ros_topic_gecerli(t))?;
+        Some((t.to_owned(), hz.as_f64().filter(|h| BEKLENEN_HZ_ARALIGI.contains(h))?))
+    };
+    esleme.iter().filter_map(gecerli).take(EN_COK_BEKLENEN_HZ).collect()
 }
 
 /// Köprünün kuralının aynısı (`robotik::sozlesme::topic_gecerli`); eşitliği ajanın testi denetler.
@@ -375,6 +392,22 @@ mod testler {
         }
         let t = Ayar::metinden("teshis: {ros_dusus_yuzde: 99, ros_pay_sn: 0}").teshis;
         assert_eq!((t.ros_dusus_yuzde, t.ros_pay_sn), (20, 0));
+    }
+
+    #[test]
+    fn beklenen_hiz_ayari() {
+        let oku = |m: &str| Ayar::metinden(&format!("kara_kutu: {{ros_beklenen_hz: {m}}}")).teshis.ros_beklenen_hz;
+        assert!(Ayar::metinden("").teshis.ros_beklenen_hz.is_empty());
+        let karisik = oku(r#"{/scan: 10, "/odom": 49.5, scan: 5, /a: 0, /b: -1, /c: 10001, /d: .inf, /e: .nan, /f: x, 5: 5}"#);
+        assert_eq!(karisik, [("/odom".to_string(), 49.5), ("/scan".to_string(), 10.0)].into());
+        let cok: Vec<String> = (0..50).map(|i| format!("/t{i}: 5")).collect();
+        assert_eq!(oku(&format!("{{{}}}", cok.join(", "))).len(), EN_COK_BEKLENEN_HZ);
+        for bozuk in ["", "5", "[/scan]", "null", "{}"] {
+            assert!(oku(bozuk).is_empty(), "{bozuk}");
+        }
+        // Varsayılan dosyadaki kapalı örnek, işareti kaldırılınca geçerli olmalı.
+        let acik = VARSAYILAN.replace("  # ros_beklenen_hz:", "  ros_beklenen_hz:");
+        assert_eq!(Ayar::metinden(&acik).teshis.ros_beklenen_hz.len(), 2);
     }
 
     #[test]
