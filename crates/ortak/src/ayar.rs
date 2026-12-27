@@ -1,4 +1,5 @@
 use crate::metin::DilSecimi;
+use crate::olcum::{GpuEki, GpuSatici};
 use serde_yaml_ng::Value;
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -15,9 +16,12 @@ pub struct Ayar {
     pub acilis_gecikmesi_sn: u64,
     pub yenileme_ms: u64,
     pub gpu_yenileme_ms: u64,
+    pub gpu_tarama_sn: u64,
+    pub gpu_uyku_firsati_sn: u64,
     pub cpu_bicimi: String,
     pub gpu_bicimi: String,
     pub gpu_goster: bool,
+    pub gpu_secimi: GpuSecimi,
     /// Kırmızı, yeşil, mavi.
     pub cpu_rengi: [u8; 3],
     pub gpu_rengi: [u8; 3],
@@ -30,6 +34,36 @@ pub struct Ayar {
     pub teshis: TeshisAyari,
     pub bildirim: BildirimAyari,
     pub yuzen_gosterge: YuzenGostergeAyari,
+}
+
+/// Üst barda gösterilecek kart.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum GpuSecimi {
+    /// Harici kart varsa o, yoksa paylaşımlı.
+    #[default]
+    Otomatik,
+    Satici(GpuSatici),
+}
+
+impl GpuSecimi {
+    fn metinden(metin: &str) -> Option<Self> {
+        Some(match metin {
+            "otomatik" => GpuSecimi::Otomatik,
+            "nvidia" => GpuSecimi::Satici(GpuSatici::Nvidia),
+            "intel" => GpuSecimi::Satici(GpuSatici::Intel),
+            "amd" => GpuSecimi::Satici(GpuSatici::Amd),
+            _ => return None,
+        })
+    }
+
+    /// Kartın `Olcum::gpular` içindeki sırası. Seçilen satıcının kartı yoksa otomatik seçilir.
+    pub fn sec(self, kartlar: &[GpuEki]) -> usize {
+        let secilen = match self {
+            GpuSecimi::Satici(s) => kartlar.iter().position(|k| k.satici == s),
+            GpuSecimi::Otomatik => None,
+        };
+        secilen.or_else(|| kartlar.iter().position(|k| !k.paylasimli)).unwrap_or(0)
+    }
 }
 
 /// Alanların açıklaması `config/varsayilan.yaml` dosyasında.
@@ -65,6 +99,7 @@ pub struct TeshisAyari {
     pub takas_mb_sn: u64,
     pub disk_bekleme_yuzde: u64,
     pub disk_mesgul_yuzde: u64,
+    pub disk_program_payi_yuzde: u64,
     pub cpu_doygun_yuzde: u64,
     pub cpu_bekleme_yuzde: u64,
     pub program_payi_yuzde: u64,
@@ -143,6 +178,7 @@ impl Ayar {
             al(&k).or_else(|| al(&v)).expect("varsayılan renk geçerli olmalı")
         };
         let gpu_goster = |d: &Value| ust_bar(d, "gpu_goster")?.as_bool();
+        let gpu_secimi = |d: &Value| GpuSecimi::metinden(ust_bar(d, "gpu_secimi")?.as_str()?);
         let kutu_acik = |d: &Value| d.get("kara_kutu")?.get("acik")?.as_bool();
         let ros_kaydi = |d: &Value| d.get("kara_kutu")?.get("ros_kaydi")?.as_bool();
         let ros_topicleri = |d: &Value| Some(topic_listesi(d.get("kara_kutu")?.get("ros_topicleri")?.as_sequence()?));
@@ -159,9 +195,12 @@ impl Ayar {
             acilis_gecikmesi_sn: sayi("ajan", "acilis_gecikmesi_sn", 0, 300),
             yenileme_ms: sayi("ajan", "yenileme_ms", 250, 10_000),
             gpu_yenileme_ms: sayi("ajan", "gpu_yenileme_ms", 500, 30_000),
+            gpu_tarama_sn: sayi("ajan", "gpu_tarama_sn", 2, 300),
+            gpu_uyku_firsati_sn: sayi("ajan", "gpu_uyku_firsati_sn", 0, 600),
             cpu_bicimi: bicim("cpu_bicimi"),
             gpu_bicimi: bicim("gpu_bicimi"),
             gpu_goster: gpu_goster(&k).or_else(|| gpu_goster(&v)).expect("varsayılan gpu_goster geçerli olmalı"),
+            gpu_secimi: gpu_secimi(&k).or_else(|| gpu_secimi(&v)).expect("varsayılan gpu_secimi geçerli olmalı"),
             cpu_rengi: renk("cpu_rengi"),
             gpu_rengi: renk("gpu_rengi"),
             cpu_sicaklik_uyari_c: sayi("esikler", "cpu_sicaklik_uyari_c", 30, 110),
@@ -197,6 +236,7 @@ impl Ayar {
                 takas_mb_sn: teshis("takas_mb_sn", 1, 10_000),
                 disk_bekleme_yuzde: teshis("disk_bekleme_yuzde", 1, 100),
                 disk_mesgul_yuzde: teshis("disk_mesgul_yuzde", 1, 100),
+                disk_program_payi_yuzde: teshis("disk_program_payi_yuzde", 1, 100),
                 cpu_doygun_yuzde: teshis("cpu_doygun_yuzde", 1, 100),
                 cpu_bekleme_yuzde: teshis("cpu_bekleme_yuzde", 1, 100),
                 program_payi_yuzde: teshis("program_payi_yuzde", 1, 100),
@@ -290,6 +330,17 @@ mod testler {
         let a = Ayar::metinden("ust_bar: {gpu_goster: false, cpu_rengi: '#ff8000', gpu_rengi: '#12é45', cpu_bicimi: 5}");
         assert_eq!((a.gpu_goster, a.cpu_rengi), (false, [255, 128, 0]));
         assert_eq!((a.gpu_rengi, a.cpu_bicimi), (v.gpu_rengi, v.cpu_bicimi));
+    }
+
+    #[test]
+    fn ust_bar_karti_secilir() {
+        let secim = |m: &str| Ayar::metinden(&format!("ust_bar: {{gpu_secimi: {m}}}")).gpu_secimi;
+        let kart = |satici, paylasimli| GpuEki { satici, paylasimli, ..Default::default() };
+        let iki = [kart(GpuSatici::Nvidia, false), kart(GpuSatici::Intel, true)];
+        assert_eq!([secim("otomatik").sec(&iki), secim("nvidia").sec(&iki), secim("intel").sec(&iki)], [0, 0, 1]);
+        // Seçilen satıcı yoksa ve bozuk değerde otomatik.
+        assert_eq!((secim("amd").sec(&iki), secim("[1]")), (0, GpuSecimi::Otomatik));
+        assert_eq!((secim("nvidia").sec(&iki[1..]), secim("otomatik").sec(&[])), (0, 0));
     }
 
     #[test]
