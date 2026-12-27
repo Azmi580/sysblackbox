@@ -3,10 +3,10 @@
 //! Görünmeyen sayfaların ölçümleri de burada birikir; böylece kullanıcı
 //! başka bir sayfaya geçtiğinde grafik boş başlamaz.
 
-use std::collections::VecDeque;
+use std::collections::{HashMap, HashSet, VecDeque};
 
 use ortak::ayar::Ayar;
-use ortak::olcum::Olcum;
+use ortak::olcum::{AjanSatiri, Olcum};
 
 use crate::bicim::{oran, temiz_negatif_olmayan, temiz_sonlu, temiz_yuzde};
 
@@ -16,6 +16,7 @@ pub const EN_COK_DISK: usize = 32;
 pub const EN_COK_BOLUM: usize = 32;
 pub const EN_COK_GPU: usize = 8;
 pub const EN_COK_GPU_ISLEM: usize = 64;
+pub const EN_COK_AG: usize = 32;
 
 /// Sabit kapasiteli sayısal halka tampon.
 #[derive(Debug, Clone)]
@@ -100,6 +101,21 @@ impl GpuGecmis {
     }
 }
 
+#[derive(Debug, Clone)]
+pub struct AgGecmis {
+    pub indirme: HalkaTampon,
+    pub yukleme: HalkaTampon,
+}
+
+impl AgGecmis {
+    fn yeni(kapasite: usize) -> Self {
+        Self {
+            indirme: HalkaTampon::yeni(kapasite),
+            yukleme: HalkaTampon::yeni(kapasite),
+        }
+    }
+}
+
 /// Uygulamanın tüm canlı ölçüm geçmişi.
 pub struct Gecmis {
     kapasite: usize,
@@ -110,6 +126,8 @@ pub struct Gecmis {
     pub disk_toplam_hiz: HalkaTampon,
     pub diskler: Vec<(String, DiskGecmis)>,
     pub gpular: Vec<(String, GpuGecmis)>,
+    pub ag_toplam_hiz: HalkaTampon,
+    pub aglar: HashMap<String, AgGecmis>,
 }
 
 impl Gecmis {
@@ -129,6 +147,37 @@ impl Gecmis {
             disk_toplam_hiz: HalkaTampon::yeni(kapasite),
             diskler: Vec::new(),
             gpular: Vec::new(),
+            ag_toplam_hiz: HalkaTampon::yeni(kapasite),
+            aglar: HashMap::new(),
+        }
+    }
+
+    /// Ajan satırını (`Olcum` + ağ arayüzleri) halka tamponlara kaydeder.
+    pub fn kaydet_satir(&mut self, satir: &AjanSatiri) {
+        self.kaydet(&satir.ajan.olcum);
+
+        let adet = satir.ag.len().min(EN_COK_AG);
+        let aktif_adlar: HashSet<&str> = satir.ag[..adet].iter().map(|a| a.ad.as_str()).collect();
+        // Giden arayüzlerin geçmişi silinir; yeni gelen başka arayüze asla yapışmaz.
+        self.aglar.retain(|ad, _| aktif_adlar.contains(ad.as_str()));
+
+        let kapasite = self.kapasite;
+        for a in &satir.ag[..adet] {
+            let girdi = self
+                .aglar
+                .entry(a.ad.clone())
+                .or_insert_with(|| AgGecmis::yeni(kapasite));
+            // Hız None ise 0 uydurulmaz; yalnızca gerçek ölçümler tampona girer.
+            if let Some(i) = a.indirme_bayt_sn {
+                girdi.indirme.ekle(i as f32);
+            }
+            if let Some(y) = a.yukleme_bayt_sn {
+                girdi.yukleme.ekle(y as f32);
+            }
+        }
+
+        if let Some((i, y)) = satir.ag_toplami() {
+            self.ag_toplam_hiz.ekle(i.saturating_add(y) as f32);
         }
     }
 
@@ -244,6 +293,8 @@ impl Gecmis {
         self.disk_toplam_hiz.temizle();
         self.diskler.clear();
         self.gpular.clear();
+        self.ag_toplam_hiz.temizle();
+        self.aglar.clear();
     }
 
     pub fn cekirdek_tamponu(&self, indeks: usize) -> Option<&HalkaTampon> {
@@ -256,6 +307,10 @@ impl Gecmis {
 
     pub fn gpu_gecmisi(&self, indeks: usize) -> Option<&GpuGecmis> {
         self.gpular.get(indeks).map(|(_, g)| g)
+    }
+
+    pub fn ag_gecmisi(&self, ad: &str) -> Option<&AgGecmis> {
+        self.aglar.get(ad)
     }
 }
 
@@ -275,6 +330,59 @@ mod testler {
         assert_eq!(liste, vec![0.0, 30.0, 40.0]);
         assert_eq!(h.uzunluk(), 3);
         assert_eq!(h.en_buyuk(), 40.0);
+    }
+
+    #[test]
+    fn ag_arayuzu_degisince_gecmis_karismaz_ve_none_sifir_uydurmaz() {
+        use ortak::olcum::{AgArayuzu, AgTuru};
+
+        let mut g = Gecmis::kapasiteyle(8);
+        let s1 = AjanSatiri {
+            ag: vec![
+                AgArayuzu {
+                    ad: "wlp3s0".to_owned(),
+                    tur: AgTuru::Kablosuz,
+                    indirme_bayt_sn: Some(1_000),
+                    yukleme_bayt_sn: Some(200),
+                },
+                AgArayuzu {
+                    ad: "enp4s0".to_owned(),
+                    tur: AgTuru::Kablolu,
+                    indirme_bayt_sn: None,
+                    yukleme_bayt_sn: None,
+                },
+            ],
+            ..Default::default()
+        };
+        g.kaydet_satir(&s1);
+        assert_eq!(g.ag_gecmisi("wlp3s0").unwrap().indirme.uzunluk(), 1);
+        // None hızda 0 uydurulmaz.
+        assert_eq!(g.ag_gecmisi("enp4s0").unwrap().indirme.uzunluk(), 0);
+
+        // enp4s0 çıkarılıp yerine usb0 geldiğinde enp4s0 silinir, usb0 temiz başlar, wlp3s0 korunur.
+        let s2 = AjanSatiri {
+            ag: vec![
+                AgArayuzu {
+                    ad: "usb0".to_owned(),
+                    tur: AgTuru::Kablolu,
+                    indirme_bayt_sn: Some(5_000),
+                    yukleme_bayt_sn: Some(500),
+                },
+                AgArayuzu {
+                    ad: "wlp3s0".to_owned(),
+                    tur: AgTuru::Kablosuz,
+                    indirme_bayt_sn: Some(2_000),
+                    yukleme_bayt_sn: Some(400),
+                },
+            ],
+            ..Default::default()
+        };
+        g.kaydet_satir(&s2);
+        assert!(g.ag_gecmisi("enp4s0").is_none());
+        let wifi: Vec<f32> = g.ag_gecmisi("wlp3s0").unwrap().indirme.iter().copied().collect();
+        let usb: Vec<f32> = g.ag_gecmisi("usb0").unwrap().indirme.iter().copied().collect();
+        assert_eq!(wifi, vec![1_000.0, 2_000.0]);
+        assert_eq!(usb, vec![5_000.0]);
     }
 
     #[test]

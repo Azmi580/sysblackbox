@@ -13,8 +13,8 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use ortak::metin::{metin, Dil};
 use ortak::olcum::{
-    AjanOlcumu, Baski, Bellek, Bolum, Cekirdek, Cpu, Disk, Gpu, GpuIslem, GpuKisitlama, Olcum,
-    Zorlanma,
+    AgArayuzu, AgTuru, AjanOlcumu, AjanSatiri, Baski, Bellek, Bolum, Cekirdek, Cpu, Disk, Fan,
+    Gpu, GpuIslem, GpuKisitlama, Olcum, Zorlanma,
 };
 
 /// Pencerenin veri kaynağı kipi (`--demo` / `--demo-sorun`).
@@ -37,8 +37,8 @@ impl DemoKipi {
 pub enum VeriOlayi {
     Baglaniliyor,
     /// Demo açılışında geçmiş zaman damgalı ölçümleri kanal sınırına takılmadan iletir.
-    TopluOlcum(Vec<AjanOlcumu>),
-    Olcum(AjanOlcumu),
+    TopluOlcum(Vec<AjanSatiri>),
+    Olcum(AjanSatiri),
     Koptu,
 }
 
@@ -212,8 +212,8 @@ fn soket_dongusu(tx: SyncSender<VeriOlayi>, yenileme_ms: u64, durdur: Arc<Atomic
                             if tampon.is_empty() {
                                 continue;
                             }
-                            if let Ok(olcum) = serde_json::from_slice::<AjanOlcumu>(&tampon) {
-                                if !olay_gonder(&tx, VeriOlayi::Olcum(olcum), &durdur) {
+                            if let Ok(satir) = serde_json::from_slice::<AjanSatiri>(&tampon) {
+                                if !olay_gonder(&tx, VeriOlayi::Olcum(satir), &durdur) {
                                     return;
                                 }
                             }
@@ -270,7 +270,7 @@ fn demo_dongusu(
     let yigin = demo_baslangic_yigini(kip, dil, baslangic_bitis_ms, DEMO_BASLANGIC_ORNEK, 1000);
     let mut son_zaman_ms = yigin
         .last()
-        .map(|o| o.olcum.zaman_ms)
+        .map(|s| s.ajan.olcum.zaman_ms)
         .unwrap_or(baslangic_bitis_ms);
 
     if !olay_gonder(&tx, VeriOlayi::TopluOlcum(yigin), &durdur) {
@@ -299,7 +299,7 @@ pub fn demo_baslangic_yigini(
     bitis_zaman_ms: u64,
     adet: usize,
     adim_ms: u64,
-) -> Vec<AjanOlcumu> {
+) -> Vec<AjanSatiri> {
     let gercek_adet = adet.max(1);
     let baslangic_ms =
         bitis_zaman_ms.saturating_sub((gercek_adet.saturating_sub(1) as u64).saturating_mul(adim_ms));
@@ -311,7 +311,7 @@ pub fn demo_baslangic_yigini(
         .collect()
 }
 
-pub fn demo_olcum_uret(adim: u64, zaman_ms: u64, kip: DemoKipi, dil: Dil) -> AjanOlcumu {
+pub fn demo_olcum_uret(adim: u64, zaman_ms: u64, kip: DemoKipi, dil: Dil) -> AjanSatiri {
     let sorun = matches!(kip, DemoKipi::Sorun);
     let t = adim as f32 * 0.25;
 
@@ -541,34 +541,93 @@ pub fn demo_olcum_uret(adim: u64, zaman_ms: u64, kip: DemoKipi, dil: Dil) -> Aja
         }
     };
 
-    AjanOlcumu {
-        olcum: Olcum {
-            zaman_ms,
-            cpu: Cpu {
-                model: "Intel Core i7-11700K @ 3.60GHz".to_owned(),
-                kullanim_yuzde: ort_cpu,
-                sicaklik_c: Some(cpu_sicaklik),
-                guc_w: Some(cpu_guc),
-                yuk_ortalamasi: if sorun {
-                    [5.85, 5.12, 4.40]
-                } else {
-                    [1.15 + (ort_cpu / 40.0), 1.05 + (ort_cpu / 60.0), 0.92]
-                },
-                acik_kalma_sn: 185_400 + adim,
-                cekirdekler,
-            },
-            bellek: Bellek {
-                toplam: ram_toplam,
-                kullanilan: ram_kullanilan,
-                kullanilabilir: ram_kullanilabilir,
-                onbellek: ram_onbellek,
-                takas_toplam: 8 * gib,
-                takas_kullanilan,
-            },
-            diskler,
-            gpular,
+    let wifi_indirme = (1_800_000.0 + ((t * 0.55).sin() * 0.5 + 0.5) * 4_600_000.0) as u64;
+    let wifi_yukleme = (320_000.0 + ((t * 0.4).cos() * 0.5 + 0.5) * 980_000.0) as u64;
+    let kablolu_indirme = (260_000.0 + ((t * 0.3).cos() * 0.5 + 0.5) * 420_000.0) as u64;
+    let kablolu_yukleme = (65_000.0 + ((t * 0.5).sin() * 0.5 + 0.5) * 110_000.0) as u64;
+
+    let ag = vec![
+        AgArayuzu {
+            ad: "wlp3s0".to_owned(),
+            tur: AgTuru::Kablosuz,
+            indirme_bayt_sn: Some(wifi_indirme),
+            yukleme_bayt_sn: Some(wifi_yukleme),
         },
-        zorlanma,
+        AgArayuzu {
+            ad: "enp4s0".to_owned(),
+            tur: AgTuru::Kablolu,
+            indirme_bayt_sn: Some(kablolu_indirme),
+            yukleme_bayt_sn: Some(kablolu_yukleme),
+        },
+        AgArayuzu {
+            ad: "docker0".to_owned(),
+            tur: AgTuru::Sanal,
+            indirme_bayt_sn: Some(310_000 + ((adim % 5) * 45_000)),
+            yukleme_bayt_sn: Some(125_000 + ((adim % 4) * 22_000)),
+        },
+        AgArayuzu {
+            ad: "wg0".to_owned(),
+            tur: AgTuru::Sanal,
+            indirme_bayt_sn: Some(540_000 + ((adim % 6) * 60_000)),
+            yukleme_bayt_sn: Some(190_000 + ((adim % 3) * 35_000)),
+        },
+    ];
+
+    let fanlar = vec![
+        Fan {
+            aygit: "nct6775".to_owned(),
+            no: 1,
+            etiket: Some("CPU Fan".to_owned()),
+            devir: if sorun {
+                2_840 + ((adim as u32 % 5) * 20)
+            } else {
+                1_460 + ((adim as u32 % 4) * 15)
+            },
+        },
+        Fan {
+            aygit: "nct6775".to_owned(),
+            no: 2,
+            etiket: None,
+            devir: if sorun {
+                1_640 + ((adim as u32 % 3) * 25)
+            } else {
+                0
+            },
+        },
+    ];
+
+    AjanSatiri {
+        ajan: AjanOlcumu {
+            olcum: Olcum {
+                zaman_ms,
+                cpu: Cpu {
+                    model: "Intel Core i7-11700K @ 3.60GHz".to_owned(),
+                    kullanim_yuzde: ort_cpu,
+                    sicaklik_c: Some(cpu_sicaklik),
+                    guc_w: Some(cpu_guc),
+                    yuk_ortalamasi: if sorun {
+                        [5.85, 5.12, 4.40]
+                    } else {
+                        [1.15 + (ort_cpu / 40.0), 1.05 + (ort_cpu / 60.0), 0.92]
+                    },
+                    acik_kalma_sn: 185_400 + adim,
+                    cekirdekler,
+                },
+                bellek: Bellek {
+                    toplam: ram_toplam,
+                    kullanilan: ram_kullanilan,
+                    kullanilabilir: ram_kullanilabilir,
+                    onbellek: ram_onbellek,
+                    takas_toplam: 8 * gib,
+                    takas_kullanilan,
+                },
+                diskler,
+                gpular,
+            },
+            zorlanma,
+        },
+        ag,
+        fanlar,
     }
 }
 
@@ -614,25 +673,49 @@ mod testler {
 
     #[test]
     fn demo_olcum_gecerli_json_donusumu() {
-        let o = demo_olcum_uret(3, 1_700_000_003_000, DemoKipi::Normal, Dil::Tr);
-        assert_eq!(o.olcum.cpu.cekirdekler.len(), 8);
-        assert_eq!(o.olcum.diskler.len(), 2);
-        assert_eq!(o.olcum.gpular.len(), 1);
-        let json = serde_json::to_string(&o).unwrap();
-        let geri: AjanOlcumu = serde_json::from_str(&json).unwrap();
-        assert_eq!(geri.olcum.cpu.cekirdekler.len(), 8);
+        let s = demo_olcum_uret(3, 1_700_000_003_000, DemoKipi::Normal, Dil::Tr);
+        assert_eq!(s.ajan.olcum.cpu.cekirdekler.len(), 8);
+        assert_eq!(s.ajan.olcum.diskler.len(), 2);
+        assert_eq!(s.ajan.olcum.gpular.len(), 1);
+        assert_eq!(s.ag.len(), 4);
+        assert_eq!(s.fanlar.len(), 2);
+        let json = serde_json::to_string(&s).unwrap();
+        let geri: AjanSatiri = serde_json::from_str(&json).unwrap();
+        assert_eq!(geri.ajan.olcum.cpu.cekirdekler.len(), 8);
+        assert_eq!(geri.ag.len(), 4);
+        assert_eq!(geri.fanlar.len(), 2);
+
+        // Sanal arayüzler toplama dahil edilmez.
+        let (fiz_i, fiz_y) = s.ag_toplami().unwrap();
+        let beklenen_i = s.ag[0].indirme_bayt_sn.unwrap() + s.ag[1].indirme_bayt_sn.unwrap();
+        let beklenen_y = s.ag[0].yukleme_bayt_sn.unwrap() + s.ag[1].yukleme_bayt_sn.unwrap();
+        assert_eq!((fiz_i, fiz_y), (beklenen_i, beklenen_y));
+    }
+
+    #[test]
+    fn eski_ajan_satiri_ag_ve_fan_bos_olarak_ayristirilir() {
+        let eski_json = r#"{"zaman_ms":1700000000000,"cpu":{"kullanim_yuzde":12.5}}"#;
+        let satir: AjanSatiri = serde_json::from_str(eski_json).unwrap();
+        assert_eq!(satir.ajan.olcum.zaman_ms, 1_700_000_000_000);
+        assert!((satir.ajan.olcum.cpu.kullanim_yuzde - 12.5).abs() < 0.01);
+        assert!(satir.ag.is_empty());
+        assert!(satir.fanlar.is_empty());
+        assert_eq!(satir.ag_toplami(), None);
     }
 
     #[test]
     fn demo_sorun_cpu_isinma_ve_bellek_baskisi_verir() {
         let ayar = ortak::ayar::Ayar::metinden("").teshis;
-        let yigin = demo_baslangic_yigini(
+        let yigin: Vec<AjanOlcumu> = demo_baslangic_yigini(
             DemoKipi::Sorun,
             Dil::Tr,
             1_700_000_050_000,
             DEMO_BASLANGIC_ORNEK,
             1000,
-        );
+        )
+        .into_iter()
+        .map(|s| s.ajan)
+        .collect();
         let durum = crate::teshis_durum::ozet_durumunu_sec(&yigin, &[], &ayar);
         match durum {
             crate::teshis_durum::OzetDurumu::Sorun(sonuclar) => {
@@ -653,13 +736,16 @@ mod testler {
     #[test]
     fn demo_normal_sorun_vermez() {
         let ayar = ortak::ayar::Ayar::metinden("").teshis;
-        let yigin = demo_baslangic_yigini(
+        let yigin: Vec<AjanOlcumu> = demo_baslangic_yigini(
             DemoKipi::Normal,
             Dil::Tr,
             1_700_000_050_000,
             DEMO_BASLANGIC_ORNEK,
             1000,
-        );
+        )
+        .into_iter()
+        .map(|s| s.ajan)
+        .collect();
         let durum = crate::teshis_durum::ozet_durumunu_sec(&yigin, &[], &ayar);
         assert_eq!(
             durum,
@@ -682,13 +768,13 @@ mod testler {
 
         assert!(olay_gonder(
             &tx,
-            VeriOlayi::Olcum(AjanOlcumu::default()),
+            VeriOlayi::Olcum(AjanSatiri::default()),
             &durdur
         ));
         // İkinci ölçüm kanal doluyken bloklanmadan düşer
         assert!(olay_gonder(
             &tx,
-            VeriOlayi::Olcum(AjanOlcumu::default()),
+            VeriOlayi::Olcum(AjanSatiri::default()),
             &durdur
         ));
 

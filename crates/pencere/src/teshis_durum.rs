@@ -75,6 +75,10 @@ impl TeshisTamponu {
         self.olcumler.make_contiguous()
     }
 
+    pub fn son_olcum(&self) -> Option<AjanOlcumu> {
+        self.olcumler.back().cloned()
+    }
+
     #[cfg(test)]
     pub fn uzunluk(&self) -> usize {
         self.olcumler.len()
