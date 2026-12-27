@@ -13,8 +13,6 @@ export LC_ALL=C.UTF-8
 
 IKILILER=(sysblackbox sysblackbox-agent)
 declare -A KAYNAK_ADI=()
-# GEÇİCİ: ikililerin kaynaktaki adları değişince yalnız alttaki satır silinir.
-KAYNAK_ADI=([sysblackbox]=sistem-paneli [sysblackbox-agent]=sistem-paneli-ajan)
 
 BAKIMCI='Azmi580 <247123023+Azmi580@users.noreply.github.com>'
 SITE=https://github.com/Azmi580/sysblackbox
@@ -49,7 +47,7 @@ SURUM=$(awk -F'"' '/^\[/{b=$0} b=="[workspace.package]" && /^version[ =]/{print 
 [[ $SURUM =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || hata "Cargo.toml içinde sürüm okunamadı: '$SURUM'"
 
 # Masaüstü dosyasının adı uygulama kimliğiyle aynı olmalı; yoksa GNOME pencereyi simgeyle eşleştirmez.
-KIMLIK=$(sed -n 's/^const UYGULAMA_KIMLIGI: &str = "\([A-Za-z0-9._-]*\)";$/\1/p' "$KOK/crates/pencere/src/main.rs")
+KIMLIK=$(sed -nE 's/^(pub\(crate\) )?const UYGULAMA_KIMLIGI: &str = "([A-Za-z0-9._-]*)";$/\2/p' "$KOK/crates/pencere/src/main.rs")
 [[ -n $KIMLIK ]] || hata "uygulama kimliği crates/pencere/src/main.rs içinde bulunamadı"
 
 # Aynı commit aynı paketi üretsin: zaman bilgisi son commit'ten gelir.

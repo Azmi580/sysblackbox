@@ -70,7 +70,7 @@ cp /tmp/calisma/*.png "$CIKTI/" 2>/dev/null
 
 adim "apt ile kaldırma" kaldirma apt-get purge -y sysblackbox
 liste >/tmp/sonra
-kalan=$(comm -13 /tmp/once /tmp/sonra | grep -iE 'sysblackbox|sistem-paneli')
+kalan=$(comm -13 /tmp/once /tmp/sonra | grep -i sysblackbox)
 if [[ -z $kalan ]]; then kaydet "sistemde artık dosya" yok; else kaydet "sistemde artık dosya" VAR "$(tr '\n' ' ' <<<"$kalan")"; fi
 find "/home/$KULLANICI" -newer /tmp/once -type f ! -path "*/mesa_shader_cache*" >"$CIKTI/ev-klasorunde-kalan.log"
 kaydet "ev klasöründe kalan" bilgi "$(tr '\n' ' ' <"$CIKTI/ev-klasorunde-kalan.log")"

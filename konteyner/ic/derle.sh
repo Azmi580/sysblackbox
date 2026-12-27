@@ -8,7 +8,7 @@ K=/home/$KULLANICI/kaynak
 kaynak_ac "$K"
 cd "$K" || exit 1
 HARIC=()
-[[ -e /etc/deneme-gtk4-yok ]] && HARIC=(--exclude sistem-paneli)
+[[ -e /etc/deneme-gtk4-yok ]] && HARIC=(--exclude sysblackbox)
 kaydet rust bilgi "$(cargo --version | cut -d' ' -f2), $(cat /etc/deneme-rust)"
 
 if [[ ${#HARIC[@]} -eq 0 ]]; then kapsam=workspace; else kapsam="penceresiz (GTK4 yok)"; fi
@@ -22,6 +22,6 @@ if [[ ${#HARIC[@]} -eq 0 ]]; then
     cp target/paket/*.deb "$CIKTI/" 2>/dev/null
 else
     kaydet ".deb üretimi ve denetle.sh" yapılmadı "pencere derlenemiyor"
-    adim "ajan --bir-kez (derleme konteynerinde)" bir-kez yetkisiz target/debug/sistem-paneli-ajan --bir-kez
+    adim "ajan --bir-kez (derleme konteynerinde)" bir-kez yetkisiz target/debug/sysblackbox-agent --bir-kez
 fi
 exit 0

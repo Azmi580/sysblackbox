@@ -35,7 +35,7 @@ Her sistemde 2 test atlandı: canlı UDisks2 ve power-profiles-daemon isterler.
 - Paketin 22.04'te üretilmesi şarttır: glibc yalnız ileriye uyumludur.
 - 24.04'te adı değişen paketler (`libglib2.0-0` yerine `libglib2.0-0t64`) eski adı da sağladığı için `Depends`
   değişmeden çözülür.
-- Kaldırınca ev klasöründe kara kutu kayıtları (`~/.local/state/sistem-paneli`) kalır.
+- Kaldırınca ev klasöründe kara kutu kayıtları (`~/.local/state/sysblackbox`) kalır.
 
 ### 20.04
 
