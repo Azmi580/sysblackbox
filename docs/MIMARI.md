@@ -1,7 +1,7 @@
 # sysblackbox: Mimari
 
 Bilgisayarın neden yavaşladığını söyleyen görev yöneticisi. Ubuntu 22.04 için hafif ve açık kaynak.
-Durum: 0.1 adayı (2026-12-27); robotik, oyun ve watt parçaları da yazıldı, gerçek donanım denemeleri bekliyor. Güvenlik kuralları: [GUVENLIK.md](GUVENLIK.md).
+Durum: 0.1 adayı (2026-12-27); robotik ve oyun parçaları da yazıldı, gerçek donanım denemeleri bekliyor. Güvenlik kuralları: [GUVENLIK.md](GUVENLIK.md).
 
 ## Hedefler
 
@@ -20,20 +20,16 @@ Durum: 0.1 adayı (2026-12-27); robotik, oyun ve watt parçaları da yazıldı, 
  | sürekli açık |                    | tıklayınca açılır, |
  | GTK yüklemez |                    | kapanınca biter    |
  +--------------+                    +--------------------+
-   |         ^
-   | D-Bus   | Unix soketi (yuvarlanmış watt)
-   v         |
- üst bar   +-------------------------+
- yazısı    | watt servisi            |
-           | root, isteğe bağlı      |
-           +-------------------------+
+   |
+   | D-Bus
+   v
+ üst bar
 ```
 
 | Parça | Görevi | Ne zaman çalışır |
 |---|---|---|
 | Ajan | Sensörleri okur, üst bara `CPU %100 70°C` yazar | Oturum boyunca |
 | Pencere | Grafikler, çekirdekler, GPU, RAM, işlemler, FPS | Yalnız açıkken |
-| Watt servisi | CPU güç sayacını okur | Kuruluysa |
 
 ## Kararlar ve nedenleri
 
@@ -88,11 +84,11 @@ MangoHud ölçer, panel kayıt dosyasını izleyip grafiğe çevirir.
   0.7.2 birer denemede temizdi. Bu yüzden 20.04 ve 22.04'te 0.7.2 önerilir (az denendi).
 - Yalnız MangoHud ile başlatılan oyunların FPS'i görünür. Kurulu değilse panel yönerge gösterir.
 
-### 6. CPU watt: isteğe bağlı küçük root servisi
+### 6. CPU watt: yok
 
-Güç sayacı (`energy_uj`), PLATYPUS açığı (CVE-2020-8694) yüzünden yalnız root'a açık. İzinleri herkese açmak
-veya bütün paneli root çalıştırmak güvenli değil. Servis dışarıdan girdi almaz, ağa kapalıdır, yalnız
-1 saniyelik ortalamayı yuvarlanmış watt olarak verir. Kurulu değilse watt alanı gizlenir.
+Güç sayacı (`energy_uj`), PLATYPUS açığı (CVE-2020-8694) yüzünden yalnız root'a açık. Okumak için ek yetkili bir
+servis yazıldı, sonra vazgeçildi (2026-12-27): tek bir değer için ayrı paket ve ek yetki kullanıcıya fazla. Gerekirse
+git geçmişinde `crates/watt-servisi` olarak duruyor. Ekran kartının watt değeri bundan etkilenmez.
 
 ### 7. Otomatik başlama
 
@@ -111,8 +107,7 @@ Flatpak'in yalıtımı işlem listesi ve root servisiyle çatışır; AppImage s
 
 ### 10. Güvenlik
 
-Ek yetki yalnız isteğe bağlı watt servisinde bulunur; ajan ve pencere normal kullanıcıyla çalışır, internete
-çıkmaz. Kuralların tamamı [GUVENLIK.md](GUVENLIK.md) dosyasında.
+Hiçbir parça ek yetki istemez; ajan ve pencere normal kullanıcıyla çalışır, internete çıkmaz. Kuralların tamamı [GUVENLIK.md](GUVENLIK.md) dosyasında.
 
 ### 11. Görev yöneticisi
 
@@ -248,7 +243,7 @@ Yeni özellik eklemek var olan sayfalara dokunmayı gerektirmemeli.
   tarafından kullanılır; iki kez yazılmaz.
 - **Sözleşme sürümü:** ilk satır sürüm bilgisidir. Yeni alan eklemek uyumludur; ajan ve pencere sürümü
   uyuşmazsa pencere bozuk veri göstermek yerine ajanı yeniden başlatmayı önerir.
-- **Riskli veya ağır iş ayrı süreçte:** ROS köprüsü, watt servisi. Çökerse yalnız kendi sayfası etkilenir.
+- **Riskli veya ağır iş ayrı süreçte:** ör. ROS köprüsü. Çökerse yalnız kendi sayfası etkilenir.
 - **Bütçe:** ajan boştaki hedef ölçüsünü aşan özellik varsayılan kapalı gelir.
 
 ### 28. Arayüz düzeni
@@ -269,7 +264,7 @@ Sayfa sayısı arttığında menü kalabalıklaşmasın diye gruplanır; olmayan
 ### 29. Desteklenen sistemler
 
 Tek `.deb`: 22.04'te derlenen paket 24.04 ve 26.04 konteynerlerinde de kuruldu ve çalıştı
-([sonuçlar](../konteyner/SONUCLAR.md)). 20.04 için penceresiz ayrı paket düşünülüyor. ROS köprüsü kurulu ROS sürümünü kendisi bulur. Kod tek dalda (`main`) durur.
+([sonuçlar](../tests/containers/RESULTS.md)). 20.04 için penceresiz ayrı paket düşünülüyor. ROS köprüsü kurulu ROS sürümünü kendisi bulur. Kod tek dalda (`main`) durur.
 Dağıtım başına dal açılmaz: aynı düzeltmeyi her dala ayrı taşımak gerekir ve dallar zamanla birbirinden kopar.
 Farklar derleme ayarında ve küçük uyum katmanlarında tutulur.
 
@@ -313,7 +308,7 @@ Tahmindir, 1. aşamanın sonunda ölçülüp kesinleşecek:
 6. **İlk yayın (0.1):** `sudo apt install ./sysblackbox.deb` ile kurulan tek paket, README, lisans, public repo
 7. **Robotik (0.2):** ROS 2 köprüsü, node ve topic sayfası, mesaj yaşı, kara kutuya ROS kaydı
 8. **Oyun:** FPS grafiği, oyun raporu, yüzen gösterge, pil dedektifi, isteğe bağlı bildirimler
-9. **Watt servisi**, ardından PPA
+9. **PPA**
 
 Her aşama çalışır durumda biter; sonraki aşama öncekinin denetimi bitmeden başlamaz.
 

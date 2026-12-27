@@ -1,26 +1,49 @@
-<img src="paketleme/simge/sysblackbox.svg" alt="" width="96" align="left">
+<div align="center">
+
+<img src="packaging/icons/sysblackbox.svg" alt="sysblackbox logosu: üstünde nabız çizgisi olan kara kutu" width="128">
 
 # sysblackbox
 
-[![CI](https://github.com/Azmi580/sysblackbox/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Azmi580/sysblackbox/actions/workflows/ci.yml)
-[![Lisans: GPL-3.0-or-later](https://img.shields.io/badge/lisans-GPL--3.0--or--later-35C5F0)](LICENSE)
-[![Ubuntu 20.04 | 22.04 | 24.04 | 26.04](https://img.shields.io/badge/Ubuntu-20.04%20%7C%2022.04%20%7C%2024.04%20%7C%2026.04-E95420?logo=ubuntu&logoColor=white)](#kurulum)
-[![Rust](https://img.shields.io/badge/Rust-1.85%2B-B7410E?logo=rust&logoColor=white)](Cargo.toml)
-![GTK 4](https://img.shields.io/badge/GTK-4-4A86CF?logo=gtk&logoColor=white)
-[![ROS: Noetic | Foxy – Lyrical](https://img.shields.io/badge/ROS-Noetic%20%7C%20Foxy%20%E2%80%93%20Lyrical-22314E?logo=ros&logoColor=white)](#ros)
-[![Telemetri yok](https://img.shields.io/badge/telemetri-yok-2EA44F)](#gizlilik)
+### Bilgisayarın neden yavaşladı? Artık söylüyor.
 
-[English](README.md) · **Azmi Öztaş** tarafından geliştirilmiştir · [GPL-3.0-or-later](LICENSE)
+Ubuntu için, geçmişi kara kutu gibi kaydeden ve yavaşlığın nedenini açık bir dille söyleyen görev yöneticisi.
 
-**Ubuntu için, bilgisayarının neden yavaşladığını söyleyen görev yöneticisi.**
+<p>
+  <a href="https://github.com/Azmi580/sysblackbox/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/Azmi580/sysblackbox/actions/workflows/ci.yml/badge.svg?branch=main"></a>
+  <a href="LICENSE"><img alt="Lisans" src="https://img.shields.io/badge/lisans-GPL--3.0--or--later-35C5F0"></a>
+  <a href="#gizlilik"><img alt="Telemetri yok" src="https://img.shields.io/badge/telemetri-yok-2EA44F"></a>
+  <a href="#gizlilik"><img alt="Root gerekmez" src="https://img.shields.io/badge/root-gerekmez-2EA44F"></a>
+  <a href="CONTRIBUTING.md"><img alt="Katkıya açık" src="https://img.shields.io/badge/katk%C4%B1ya-a%C3%A7%C4%B1k-FF7A45"></a>
+  <a href="https://github.com/Azmi580/sysblackbox/commits/main"><img alt="Son commit" src="https://img.shields.io/github/last-commit/Azmi580/sysblackbox?label=son%20commit&color=6E7781"></a>
+  <img alt="Türkçe, İngilizce" src="https://img.shields.io/badge/dil-T%C3%BCrk%C3%A7e%20%7C%20English-8957E5">
+</p>
+<p>
+  <a href="#kurulum"><img alt="Ubuntu 20.04, 22.04, 24.04, 26.04" src="https://img.shields.io/badge/Ubuntu-20.04%20%7C%2022.04%20%7C%2024.04%20%7C%2026.04-E95420?logo=ubuntu&logoColor=white"></a>
+  <a href="Cargo.toml"><img alt="Rust" src="https://img.shields.io/badge/Rust-1.85%2B-B7410E?logo=rust&logoColor=white"></a>
+  <img alt="GTK 4" src="https://img.shields.io/badge/GTK-4-4A86CF?logo=gtk&logoColor=white">
+  <a href="#ros"><img alt="ROS: Noetic, Foxy – Lyrical" src="https://img.shields.io/badge/ROS-Noetic%20%7C%20Foxy%20%E2%80%93%20Lyrical-22314E?logo=ros&logoColor=white"></a>
+  <img alt="Docker, Podman" src="https://img.shields.io/badge/Docker%20%7C%20Podman-izleme-2496ED?logo=docker&logoColor=white">
+</p>
 
-Bilgisayarının kısa geçmişini tutar, yavaşlığın nedenini açık bir dille söyler ve dayandığı ölçümleri gösterir.
-Kanıt yetmiyorsa tahmin yürütmez, bunu yazar.
+**[Kurulum](#kurulum) · [Özellikler](#özellikler) · [Görüntüler](#görüntüler) · [ROS](#ros) · [Gizlilik](#gizlilik) · [English](README.md)**
 
-![Yavaşlığın nedenini söyleyen Özet sayfası](docs/ekran/ozet-sorun.png)
+<img src="docs/ekran/tanitim.gif" alt="Özet, Geçmiş, İşlemci, Robotik ve Oyun sayfaları sırayla" width="860">
 
-> **Durum:** geliştirmenin başında, henüz yayınlanmış sürüm yok. Neyin denenmediği
-> [Bilinen sınırlar](#bilinen-sınırlar) bölümünde.
+<sub>Görüntülerdeki değerler deneme verisidir. **Azmi Öztaş** tarafından geliştirilmiştir.</sub>
+
+</div>
+
+> [!NOTE]
+> Geliştirmenin başında, henüz yayınlanmış sürüm yok. Neyin denenmediği [Bilinen sınırlar](#bilinen-sınırlar) bölümünde.
+
+## Neden bir görev yöneticisi daha?
+
+| Alışılmış görev yöneticisi | sysblackbox |
+|---|---|
+| **Şu an** ne olduğunu gösterir | **O an** ne olduğunu da gösterir: son 24 saat ayrıntılı, 30 gün özet |
+| "İşlemci %100" | "İşlemci ısındığı için hızını düşürüyor", yanında kanıtıyla |
+| Yorumu sana bırakır | Nedeni söyler; kanıt yetmiyorsa tahmin yürütmez |
+| ROS'u bilmez | Topic yavaşlayınca bilgisayarın o anda ne durumda olduğunu gösterir |
 
 ## Özellikler
 
@@ -34,7 +57,8 @@ Kanıt yetmiyorsa tahmin yürütmez, bunu yazar.
 
 **Her şeyi gör**
 - İşlemci (her çekirdek), bellek, disk, ağ, pil, fan
-- NVIDIA ekran kartı: kullanım, VRAM, sıcaklık, güç, saat hızları, kısıtlama nedenleri, işlemler
+- Ekran kartı: NVIDIA, Intel ve AMD; paylaşımlı ve harici. Kartın verdiği kadarıyla kullanım, bellek, sıcaklık, güç ve
+  saat hızları
 - Disk sağlığı (SATA disklerde bozuk sektör) ve pil yıpranması
 - Docker ve Podman konteynerleri, yalnız izleme
 - Üst barda kullanım ve sıcaklık
@@ -70,21 +94,30 @@ gizlenir ya da olmadığını yazar.
 
 ## Kurulum
 
-> Henüz yayınlanmış sürüm yok. Bu adımlar ilk sürüm [Releases](https://github.com/Azmi580/sysblackbox/releases)
-> sayfasına konunca geçerli olur. O zamana kadar [kaynaktan derle](#kaynaktan-derleme).
+**Ubuntu 22.04, 24.04 ve 26.04.** Terminale tek komut yapıştır:
 
-Ubuntu sürümüne uygun paketi indir, indirdiğin klasörde tek komut çalıştır:
+```sh
+wget -O /tmp/sysblackbox.deb https://github.com/Azmi580/sysblackbox/releases/latest/download/sysblackbox.deb && sudo apt install /tmp/sysblackbox.deb
+```
 
-| Ubuntu | Komut |
-|---|---|
-| 22.04, 24.04, 26.04 | `sudo apt install ./sysblackbox_0.1.0_amd64.deb` |
-| 20.04 | `sudo apt install ./sysblackbox_0.1.0_ubuntu20.04_amd64.deb` |
+**Ubuntu 20.04:**
+
+```sh
+wget -O /tmp/sysblackbox-ubuntu20.04.deb https://github.com/Azmi580/sysblackbox/releases/latest/download/sysblackbox-ubuntu20.04.deb && sudo apt install /tmp/sysblackbox-ubuntu20.04.deb
+```
+
+Terminalde indirmek istemezsen `.deb` dosyasını [Releases](https://github.com/Azmi580/sysblackbox/releases/latest)
+sayfasından al. Güncellemek için aynı komutu yeniden çalıştır.
+
+> [!IMPORTANT]
+> İlk sürüm henüz yayınlanmadı; bu komutlar yayınlanınca çalışır. O zamana kadar
+> [kaynaktan derle](#kaynaktan-derleme).
+
+Kurunca uygulama menüsünden **sysblackbox**'ı aç. Varsayılan olarak oturumla başlamaz; istersen üst bar simgesinin
+menüsünden **Oturum açılınca başlat**'ı işaretle. Yüzen gösterge menüden ya da `sysblackbox --mini` ile açılır.
 
 20.04 paketinde **pencere yoktur**, çünkü Ubuntu 20.04'te GTK 4 bulunmuyor. Üst barda kullanım ve sıcaklığı, menüsünde
 anlık değerleri gösterir.
-
-Uygulama menüsünden **sysblackbox**'ı aç. Varsayılan olarak oturumla başlamaz; istersen üst bar simgesinin menüsünden
-**Oturum açılınca başlat**'ı işaretle. Yüzen gösterge menüden ya da `sysblackbox --mini` komutuyla açılır.
 
 <details>
 <summary>Kaldırma</summary>
@@ -102,14 +135,12 @@ rm -r ~/.local/state/sysblackbox ~/.config/sysblackbox   # isteğe bağlı: geç
 | Paket | Ne ekler | Ne ister |
 |---|---|---|
 | `sysblackbox-ros` | Robotik sayfası ve ROS kaydı | Kurulu bir ROS |
-| `sysblackbox-watt` | İşlemcinin watt cinsinden gücü | Ubuntu 22.04 veya üstü, bir sistem servisi |
 
-Aynı şekilde kurulur: `sudo apt install ./sysblackbox-ros_0.1.0_all.deb`.
+Ana paketten sonra aynı şekilde kurulur:
 
-**`sysblackbox-watt` kurmadan önce:** Linux, işlemcinin güç sayacını yalnız root'a okutur. Servis geçici bir
-kullanıcıyla ve tek yetkiyle çalışır: `CAP_DAC_READ_SEARCH`. Bu yetki, izinlerine bakmadan dosya okuyabilir. Servis
-yalıtılmıştır, ağa çıkamaz ve dışarıdan girdi almaz. Yuvarlanmış watt değerini bilgisayardaki her kullanıcı ve program
-görebilir; güvenmediğin kişilerle paylaştığın bilgisayara kurma.
+```sh
+wget -O /tmp/sysblackbox-ros.deb https://github.com/Azmi580/sysblackbox/releases/latest/download/sysblackbox-ros.deb && sudo apt install /tmp/sysblackbox-ros.deb
+```
 
 ## ROS
 
@@ -170,7 +201,7 @@ Ubuntu 22.04'te:
 sudo apt install build-essential dpkg-dev pkg-config cargo-1.91 rustc-1.91 libgtk-4-dev libadwaita-1-dev
 git clone https://github.com/Azmi580/sysblackbox.git
 cd sysblackbox
-./paketleme/deb-olustur.sh
+./packaging/build-deb.sh
 sudo apt install ./target/paket/sysblackbox_0.1.0_amd64.deb
 ```
 
@@ -180,20 +211,20 @@ paket eskisine kurulmaz.
 ## Bilinen sınırlar
 
 Paket temiz 22.04, 24.04 ve 26.04 konteynerlerinde; 20.04 paketi de 20.04 konteynerinde kuruldu, açıldı ve kaldırıldı
-([sonuçlar](konteyner/SONUCLAR.md)). Geliştirme, Intel işlemcili ve NVIDIA ekran kartlı tek bir Ubuntu 22.04
+([sonuçlar](tests/containers/RESULTS.md)). Geliştirme, Intel işlemcili ve NVIDIA ekran kartlı tek bir Ubuntu 22.04
 dizüstünde yapılıyor.
 
 **Henüz denenmedi**
 - Wayland oturumu
-- AMD işlemciler
+- AMD işlemciler ve AMD ekran kartları (yalnız benzetilmiş veriyle sınandı)
 - 20.04'te ve 24.04 ile sonrasında gerçek GNOME masaüstü
 - Başka NVIDIA kartlar
 - Gerçek bir oyunla FPS
-- Gerçek donanımda işlemci gücü (`sysblackbox-watt`)
 
 **Yok**
-- Intel ve AMD ekran kartları
+- İşlemcinin watt değeri: Linux bunu yalnız root'a okutur
 - NVMe disklerin sağlık bilgisi
+- Intel ekran kartında sıcaklık ve güç; kullanım yüzdesi yalnız senin programlarını sayar
 - Bilgisayarın bildirmiyorsa fan hızı
 - Root'a veya başka kullanıcılara ait işlemleri sonlandırma
 

@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 const ROS_KOKU: &str = "/opt/ros";
 const KURULU: &str = "/usr/lib/sysblackbox";
 /// Kurulu ROS sürümünü betik kendisi seçer; yalnız Noetic varsa ROS 1 köprüsüne geçer.
-const BETIK: &str = "ros/baslat.sh";
+const BETIK: &str = "ros/start.sh";
 
 /// Bir klasör okuması kadar ucuzdur; süreç başlatmaz.
 pub fn ros_var_mi() -> bool {

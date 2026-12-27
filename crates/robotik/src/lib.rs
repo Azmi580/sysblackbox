@@ -1,7 +1,7 @@
 //! ROS köprüsünü başlatma ve verisini okuma. Arayüz ve cümle içermez.
 //!
 //! - `konum`: ROS ve köprü bu bilgisayarda var mı, nerede.
-//! - `sozlesme`: köprünün JSON satırları (`ros/SOZLESME.md`); ROS 1 ve ROS 2 aynı türleri kullanır.
+//! - `sozlesme`: köprünün JSON satırları (`ros/PROTOCOL.md`); ROS 1 ve ROS 2 aynı türleri kullanır.
 //! - `istemci`: köprü sürecinin yaşam döngüsü ve pencerenin okuduğu `Goruntu`.
 //! - `gecmis`: izlenen topic'in hız geçmişi ve beklenen hızın altına düştüğü aralıklar.
 //! - `demo`: ROS olmadan inandırıcı veri.

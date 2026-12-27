@@ -61,10 +61,8 @@ jobs:
         with:
           persist-credentials: false
       - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends python3-yaml
-      # ROS gerektirmeyen birim testleri; canlı denemeler konteyner/ altında.
-      - run: /usr/bin/python3 -B ros/testler/test_birim.py
-      - run: /usr/bin/python3 -B ros/testler/test_dayaniklilik.py
-      - run: /usr/bin/python3 -B ros1/testler/test_saf.py
+      # ROS gerektirmeyen testler; canlı denemeler tests/containers altında.
+      - run: ros/tests/run.sh --unit
 
   package:
     name: Debian package
@@ -83,7 +81,7 @@ jobs:
             desktop-file-utils appstream man-db
           rustup toolchain install stable --profile minimal
           rustup default stable
-      - run: paketleme/deb-olustur.sh
+      - run: packaging/build-deb.sh
       - name: Install, run, remove
         run: |
           sudo apt-get install -y ./target/paket/sysblackbox_*_amd64.deb

@@ -16,7 +16,7 @@ impl Deneme {
         let kayit = std::env::temp_dir().join(format!("robotik-{}-{kip}", std::process::id()));
         let _ = std::fs::remove_file(&kayit);
         let mut a = Ayar {
-            kopru_yolu: Some(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/sahte_kopru.py")),
+            kopru_yolu: Some(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../ros/tests/helpers/fake_bridge.py")),
             ortam: vec![("SAHTE".into(), kip.into()), ("SAHTE_KAYIT".into(), kayit.to_str().unwrap().into())],
             ilk_deneme_ms: 50,
             en_cok_deneme: 2,
@@ -75,7 +75,7 @@ impl Drop for Deneme {
 /// PID bu arada başkasına geçmiş olabilir; yalnız kendi betiğimiz ya da kendi zombimiz sayılır.
 fn surec_var(pid: &str) -> bool {
     let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).unwrap_or_default();
-    stat.contains("(sahte_kopru") || stat.contains(") Z ")
+    stat.contains("(fake_bridge") || stat.contains(") Z ")
 }
 
 fn calisiyor(g: &Goruntu) -> bool {
@@ -182,7 +182,7 @@ fn ros_durumlari() {
     d.bekle(calisiyor);
     d.birak();
 
-    let d = Deneme::yeni("yok", |a| a.kopru_yolu = Some("/yok/baslat.sh".into()));
+    let d = Deneme::yeni("yok", |a| a.kopru_yolu = Some("/yok/start.sh".into()));
     d.bekle(|g| g.durum == Durum::Hata { neden: HataNedeni::Baslatilamadi, sonraki_deneme_ms: None });
     d.birak();
 }

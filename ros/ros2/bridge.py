@@ -1,0 +1,424 @@
+"""ROS 2 köprüsü: ROS ağını izler, her satırda bir JSON yazar. Biçim: ../PROTOCOL.md
+
+Yalnız izleme: yayın yapmaz, servis çağırmaz, parametre okumaz ve yazmaz.
+"""
+
+import os
+import queue
+import sys
+import time
+
+sys.path.insert(1, os.path.dirname(os.path.dirname(os.path.realpath(__file__))))  # `common` için
+
+from common import core, runtime  # noqa: E402
+from common.processes import (  # noqa: E402
+    ON_EK_BOYU, Eslesme, SurecTablosu, esle, olenleri_ayikla, stat_coz)
+from common.runtime import log  # noqa: E402
+
+BIR_UYANISTA_EN_COK = 100
+
+
+class Izlenen:
+    """İzlenmesi istenen bir topic."""
+
+    def __init__(self, ayar):
+        y = ayar["yas"]
+        self.istatistik = core.Istatistik(
+            ayar["olcum"]["pencere_ms"], y["negatif_tolerans_ms"], y["asiri_ms"])
+        self.abonelik = None
+        self.tip = None
+        self.mesaj_sinifi = None
+        self.damgali = False
+        self.hata = None  # Yeniden denemeyi gerektirmeyen durum; tür değişince silinir.
+
+
+class Kopru(runtime.TemelKopru):
+    def __init__(self, ros, ayar, yazici, komutlar):
+        super().__init__(ayar, yazici)
+        self.ros = ros
+        self.komutlar = komutlar
+        self.bekleme_kumesi = None
+        self.tablo = SurecTablosu()
+        self.yalniz_yerel = os.environ.get("ROS_LOCALHOST_ONLY") == "1"
+        self.makineler = set()
+        self.eslesme = {}
+        self.baslangiclar = {}
+        kendi = (ros.dugum.get_name(), ros.dugum.get_namespace())
+        with open("/proc/self/stat", "rb") as d:
+            self.baslangiclar[kendi] = (stat_coz(d.read())[2], None)
+        self.eslesme[kendi] = Eslesme(os.getpid(), "kesin", ("kendi",), (), "bu")
+        self.servisler = {}
+        self.topicler = {}
+        self.kesif_ms = None
+        self.clock_yayinci = 0
+
+    # --- Ana döngü ---
+
+    def calis(self):
+        k, o = self.ayar["kesif"], self.ayar["olcum"]
+        sonraki_kesif = time.monotonic()
+        sonraki_olcum = sonraki_kesif + o["aralik_ms"] / 1000
+        kesif = None
+        while True:
+            simdi = time.monotonic()
+            if kesif is None and simdi >= sonraki_kesif:
+                sonraki_kesif = simdi + k["aralik_ms"] / 1000
+                kesif = self.kesif_turu()
+            if kesif is not None and self._dilim(kesif, k["dilim_ms"] / 1000):
+                kesif = None
+            if time.monotonic() >= sonraki_olcum:
+                self.olcum_yaz()
+                sonraki_olcum = max(sonraki_olcum + o["aralik_ms"] / 1000, time.monotonic())
+            hedef = sonraki_olcum if kesif is not None else min(sonraki_olcum, sonraki_kesif)
+            bekleme = 0 if kesif is not None else max(0.0, hedef - time.monotonic())
+            if not self.bekle(bekleme):
+                return
+
+    @staticmethod
+    def _dilim(uretec, sure):
+        """Keşfi en çok `sure` kadar ilerletir; bittiyse True."""
+        son = time.monotonic() + sure
+        for _ in uretec:
+            if time.monotonic() >= son:
+                return False
+        return True
+
+    def bekle(self, sure):
+        """Komut veya mesaj bekler. Çıkış istendiyse False."""
+        try:
+            if any(i.abonelik for i in self.izlenen.values()):
+                self.mesajlari_al(min(sure, 0.1))
+                tur, satir = self.komutlar.get_nowait()
+            elif sure > 0:
+                tur, satir = self.komutlar.get(timeout=sure)
+            else:
+                tur, satir = self.komutlar.get_nowait()
+        except queue.Empty:
+            return True
+        if tur == "cik":
+            return False
+        self.komut_isle(tur, satir)
+        return True
+
+    # --- Komutlar ---
+
+    def yeni_izlenen(self):
+        return Izlenen(self.ayar)
+
+    def izleme_basladi(self, topic):
+        self.abone_ol(topic)
+
+    def izleme_bitti(self, izlenen):
+        self.abonelik_kapat(izlenen)
+
+    # --- Abonelik ---
+
+    def abone_ol(self, topic):
+        """Topic'in türü biliniyorsa abone olur; değilse sonraki keşif turunda yeniden denenir."""
+        i, t = self.izlenen[topic], self.topicler.get(topic)
+        if not t or not t["yayin_qos"]:
+            return
+        tip = t["yayin_tipleri"][0]
+        if i.tip == tip:
+            return
+        self.abonelik_kapat(i)
+        i.tip, i.hata = tip, None
+        i.istatistik.sifirla()
+        sinif = self.ros.mesaj_sinifi(tip)
+        if sinif is None:
+            i.hata = "tur_bulunamadi"
+            return
+        try:
+            i.abonelik = self.ros.abone_ol(topic, sinif, self.ayar["olcum"]["kuyruk"])
+        except Exception as h:
+            log(f"abone olunamadı: {type(h).__name__}")
+            i.hata = "abone_olunamadi"
+            return
+        i.mesaj_sinifi = sinif
+        i.damgali = self.ros.damgali_mi(sinif)
+        self.bekleme_kumesi = None
+
+    def abonelik_kapat(self, i):
+        if i.abonelik is not None:
+            self.bekleme_kumesi = None
+            self.ros.dugum.destroy_subscription(i.abonelik)
+            i.abonelik = None
+
+    def mesajlari_al(self, sure):
+        aktif = {i.abonelik.handle.pointer: i for i in self.izlenen.values() if i.abonelik}
+        if self.bekleme_kumesi is None:
+            self.bekleme_kumesi = self.ros.bekleme_kumesi(len(aktif))
+        bk = self.bekleme_kumesi
+        bk.clear_entities()
+        for i in aktif.values():
+            bk.add_subscription(i.abonelik.handle)
+        bk.wait(int(sure * 1e9))
+        hazir = bk.get_ready_entities("subscription")
+        for isaretci in hazir:
+            i = aktif[isaretci]
+            for _ in range(BIR_UYANISTA_EN_COK):
+                try:
+                    sonuc = self.ros.mesaj_al(i.abonelik, i.mesaj_sinifi)
+                except Exception as h:
+                    log(f"mesaj alınamadı: {type(h).__name__}")
+                    break
+                if sonuc is None:
+                    break
+                ham, bilgi = sonuc
+                # Varışı DDS damgalar, toplu almak ölçümü bozmaz. CycloneDDS varışı bildirmez.
+                varis = bilgi["received_timestamp"] or time.time_ns()
+                i.istatistik.ekle(varis, len(ham), (core.damga_coz(ham) or 0) if i.damgali else None)
+        if hazir:
+            time.sleep(self.ayar["olcum"]["birlestirme_ms"] / 1000)
+
+    # --- Keşif ---
+
+    def kesif_turu(self):
+        """Üreteç: bir keşif turu. Ölçümü bekletmemek için sık sık durur."""
+        bas = time.monotonic()
+        k = self.ayar["kesif"]
+        self.tur_no += 1
+        dugum = self.ros.dugum
+        kendi = core.tam_ad(dugum.get_name(), dugum.get_namespace())
+
+        sayilar = {}
+        for ad, uzay in dugum.get_node_names_and_namespaces():
+            sayilar[ad, uzay] = sayilar.get((ad, uzay), 0) + 1
+        toplam_dugum = len(sayilar)
+        sayilar = dict(sorted(sayilar.items())[:k["en_cok_dugum"]])
+        yield
+
+        yayinlar, abonelikler, on_ekler = {}, {}, {}
+        topicler = {}
+        listesi = sorted(dugum.get_topic_names_and_types())
+        for ad, tipler in listesi[:k["en_cok_topic"]]:
+            try:
+                yayin = dugum.get_publishers_info_by_topic(ad)
+                yield
+                abone = dugum.get_subscriptions_info_by_topic(ad)
+            except Exception:
+                continue  # Geçersiz ad veya tam o anda kaybolan topic.
+            for uclar, hedef in ((yayin, yayinlar), (abone, abonelikler)):
+                for u in uclar:
+                    sahip = (u.node_name, u.node_namespace)
+                    on_ek = bytes(u.endpoint_gid)[:ON_EK_BOYU]
+                    if core.tam_ad(*sahip) == kendi:
+                        self.makineler.add(on_ek[2:4])
+                        continue
+                    hedef.setdefault(sahip, set()).add(ad)
+                    on_ekler.setdefault(sahip, set()).add(on_ek)
+            abone = [u for u in abone if core.tam_ad(u.node_name, u.node_namespace) != kendi]
+            if yayin or abone:
+                topicler[ad] = self.topic_ozeti(tipler, yayin, abone)
+            yield
+        self.topicler = topicler
+        self.clock_yayinci = topicler.get("/clock", {}).get("yayinci_sayisi", 0)
+
+        for sahip in sayilar:
+            # Node, servislerinden önce keşfedilebilir; boş liste bu yüzden her tur yeniden sorulur.
+            if not self.servisler.get(sahip) or self.tur_no % k["servis_turu"] == 0:
+                try:
+                    self.servisler[sahip] = {
+                        a for a, _ in dugum.get_service_names_and_types_by_node(*sahip)}
+                except Exception:
+                    self.servisler.setdefault(sahip, set())  # Node o anda kayboldu.
+                yield
+        self.servisler = {s: v for s, v in self.servisler.items() if s in sayilar}
+
+        yield from self.surecleri_esle(sayilar, on_ekler)
+
+        adlar = {core.tam_ad(*s): s for s in sayilar}
+        self.kayiplari_yaz(adlar)
+        self.dugum_sayisi = sum(1 for d in self.takip.kayitlar.values() if d["durum"] != "kayboldu")
+        self.dugumleri_yaz(adlar, sayilar, yayinlar, abonelikler, kendi, toplam_dugum)
+        yield
+        self.topicleri_yaz(len(listesi))
+        for topic in list(self.izlenen):  # Araya giren izle/birak komutu sözlüğü değiştirir.
+            if topic in self.izlenen:
+                self.abone_ol(topic)
+                yield
+        self.kesif_ms = round((time.monotonic() - bas) * 1000, 1)
+
+    def topic_ozeti(self, tipler, yayin, abone):
+        yq, aq = {}, {}
+        for uclar, hedef in ((yayin, yq), (abone, aq)):
+            for u in uclar:
+                q = self.ros.qos_ozeti(u.qos_profile)
+                hedef[tuple(q.values())] = (q, u.qos_profile)
+        uyumsuz = any(not self.ros.qos_uyumlu(yk, y, ak, a)
+                      for yk, (_, y) in yq.items() for ak, (_, a) in aq.items())
+        return {
+            "tipler": sorted(tipler),
+            "yayin_tipleri": sorted({u.topic_type for u in yayin}),
+            "yayinci_sayisi": len(yayin),
+            "abone_sayisi": len(abone),
+            "yayin_qos": [q for q, _ in yq.values()],
+            "abone_qos": [q for q, _ in aq.values()],
+            "qos_uyumsuz": uyumsuz,
+        }
+
+    def surecleri_esle(self, sayilar, on_ekler):
+        for s, e in list(self.eslesme.items()):
+            if s not in sayilar and core.tam_ad(*s) not in self.takip.kayitlar:
+                del self.eslesme[s]
+        eksik = [s for s in sayilar
+                 if s not in self.eslesme or self.eslesme[s].kesinlik != "kesin" or not self.surec_var(s)]
+        # Yeni gelen ya da süreci biten (belki yeniden başlayan) node varsa beklemeden bakılır.
+        yeni = any(s not in self.eslesme or self.eslesme[s].pid and not self.surec_var(s) for s in eksik)
+        if not eksik or not (yeni or self.tur_no % self.ayar["kesif"]["surec_tarama_turu"] == 0):
+            return
+        yield from self.tablo.tara()
+        girdi = {}
+        for s, n in sayilar.items():
+            kimlikler = frozenset(on_ekler.get(s, ()))
+            e = self.eslesme.get(s)
+            if e and e.pid and not self.surec_var(s):
+                # Ölen süreç DDS'te ~20 sn daha görünür; aynı adla yeniden başlayan node'u gölgelemesin.
+                kimlikler = olenleri_ayikla(kimlikler, e.pid)
+            girdi[s] = (kimlikler, n)
+        sonuc = esle(girdi, self.tablo.surecler, self.tablo.ros_mu, self.makineler, self.yalniz_yerel)
+        for s in eksik:
+            e, eski = sonuc[s], self.eslesme.get(s)
+            # Süreci ölen node DDS'te bir süre daha görünür; bilinen PID silinmez, "bitti" diye bildirilir.
+            if e.pid is None and eski and eski.pid and not self.surec_var(s):
+                continue
+            self.eslesme[s] = e
+            if e.pid:
+                surec = self.tablo.surecler[e.pid]
+                self.baslangiclar[s] = (surec.baslangic, surec.sim)
+        self.baslangiclar = {s: b for s, b in self.baslangiclar.items() if s in self.eslesme}
+
+    def surec_var(self, sahip):
+        e = self.eslesme.get(sahip)
+        return bool(e and e.pid and self.tablo.yasiyor(e.pid, self.baslangiclar[sahip][0]))
+
+    # --- Çıktı ---
+
+    def dugumleri_yaz(self, adlar, sayilar, yayinlar, abonelikler, kendi, toplam):
+        def adlari(kume):
+            return [core.temiz_ad(a) for a in sorted(kume)[:core.EN_COK_BAGLANTI]]
+
+        surecte = {}
+        for s in sayilar:
+            e = self.eslesme.get(s)
+            if e and e.pid:
+                surecte[e.pid] = surecte.get(e.pid, 0) + 1
+        sahipler = {**{core.tam_ad(*s): s for s in self.eslesme}, **adlar}
+        ogeler = []
+        for tam, k in sorted(self.takip.kayitlar.items()):
+            sahip = sahipler.get(tam)
+            ad, uzay = sahip or (tam.rpartition("/")[2], tam.rpartition("/")[0] or "/")
+            e = self.eslesme.get(sahip, Eslesme())
+            y, a, s = (yayinlar.get(sahip, ()), abonelikler.get(sahip, ()), self.servisler.get(sahip, ()))
+            baslangic, sim = self.baslangiclar.get(sahip, (None, None)) if e.pid else (None, None)
+            ogeler.append({
+                "ad": core.temiz_ad(ad),
+                "uzay": core.temiz_ad(uzay),
+                "gizli": core.gizli_mi(tam),
+                "kendi": tam == kendi,
+                "durum": k["durum"],
+                "gorunme_ms": k["gorunme_ms"],
+                "kaybolma_ms": k["kaybolma_ms"],
+                "geri_gelme": k["geri_gelme"],
+                "ayni_adli": sayilar.get(sahip, 0),
+                "yayinlar": adlari(y),
+                "abonelikler": adlari(a),
+                "servisler": adlari(s),
+                "kirpilan": sum(max(0, len(x) - core.EN_COK_BAGLANTI) for x in (y, a, s)),
+                "pid": e.pid,
+                "surec_baslangic": baslangic,
+                "kesinlik": e.kesinlik,
+                "kanit": list(e.kanit),
+                "aday_pidler": list(e.adaylar[:20]),
+                "surec": None if not e.pid else "calisiyor" if self.surec_var(sahip) else "bitti",
+                "surecteki_node": surecte.get(e.pid, 0) if e.pid else None,
+                "makine": e.makine,
+                "sim_saati": sim,
+            })
+        self.liste_yaz("dugumler", ogeler, toplam - len(sayilar))
+
+    def topicleri_yaz(self, toplam):
+        ogeler = [{
+            "ad": core.temiz_ad(ad),
+            "gizli": core.gizli_mi(ad),
+            "tipler": [core.temiz_ad(x) for x in t["tipler"][:10]],
+            "yayinci_sayisi": t["yayinci_sayisi"],
+            "abone_sayisi": t["abone_sayisi"],
+            "yayin_qos": t["yayin_qos"][:10],
+            "abone_qos": t["abone_qos"][:10],
+            "qos_uyumsuz": t["qos_uyumsuz"],
+            "izleniyor": ad in self.izlenen,
+        } for ad, t in self.topicler.items()]
+        self.liste_yaz("topicler", ogeler, max(0, toplam - self.ayar["kesif"]["en_cok_topic"]))
+
+    def izleme_durumu(self, topic, i):
+        t = self.topicler.get(topic)
+        if i.hata:
+            return i.hata
+        if not t or not t["yayin_qos"]:
+            return "yayinci_yok"
+        if i.abonelik is None:
+            return "bekliyor"
+        if not self.ros.dinlenebilir(t["yayin_qos"]):
+            return "qos_uyumsuz"
+        return "olculuyor" if i.istatistik.toplam else "mesaj_yok"
+
+    def olcum_yaz(self):
+        if self.saat_atladi():
+            for i in self.izlenen.values():
+                i.istatistik.sifirla()
+
+        an = time.time_ns()
+        if self.izlenen:
+            liste = []
+            for topic, i in self.izlenen.items():
+                t = self.topicler.get(topic)
+                ozet = i.istatistik.ozet(an)
+                if ozet["yas_durumu"] == "saat_uyumsuz" and self.clock_yayinci:
+                    ozet["yas_durumu"] = "sim_saati"
+                liste.append({
+                    "topic": topic,
+                    "tip": core.temiz_ad(i.tip) if i.tip else None,
+                    "durum": self.izleme_durumu(topic, i),
+                    "birden_cok_tip": bool(t and len(t["yayin_tipleri"]) > 1),
+                    **ozet,
+                })
+            self.yazici.yaz("olcum", zaman_ms=an // 10**6,
+                            pencere_ms=self.ayar["olcum"]["pencere_ms"], topicler=liste)
+        self.yazici.yaz("durum", zaman_ms=an // 10**6, **self.yuk(), kesif_ms=self.kesif_ms, dugum_sayisi=self.dugum_sayisi,
+                        topic_sayisi=len(self.topicler), izlenen_sayisi=len(self.izlenen),
+                        clock_yayinci=self.clock_yayinci)
+
+
+def main():
+    yazici, ayar = runtime.hazirla("sysblackbox ROS 2 köprüsü")
+    komutlar = queue.SimpleQueue()
+    runtime.dinlemeye_basla(komutlar)
+
+    ros = None
+    try:
+        yazici.yaz("surum", sozlesme=core.SOZLESME, kopru=runtime.SURUM)
+        try:
+            from connection import RosBaglanti
+        except ImportError as h:
+            log(f"ROS yüklenemedi: {h.name}")
+            yazici.yaz("hata", kod="ros_yok")
+            return runtime.ROS_YOK
+        try:
+            ros = RosBaglanti()
+        except Exception as h:
+            log(f"ROS başlatılamadı: {type(h).__name__}")
+            yazici.yaz("hata", kod="ros_baslamadi")
+            return runtime.ROS_BASLAMADI
+        yazici.yaz("hazir", **ros.bilgi())
+        Kopru(ros, ayar, yazici, komutlar).calis()
+        return 0
+    except BrokenPipeError:
+        return 0  # Pencere kapandı.
+    finally:
+        if ros:
+            ros.kapat()
+
+
+if __name__ == "__main__":
+    sys.exit(main())

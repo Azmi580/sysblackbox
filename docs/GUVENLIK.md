@@ -30,18 +30,6 @@ test edilecek. Kurala uymayan değişiklik birleştirilmez.
 - Komut satırlarında parola veya anahtar bulunabilir: kayda yazılmaz, sokete konmaz.
 - İşlem adları düz metin gösterilir, biçimlendirme (Pango markup) olarak yorumlanmaz.
 
-### Watt servisi
-
-Projede ek yetki isteyen tek parça. İsteğe bağlıdır ve ayrı paketlenir.
-
-- Hedef: root yerine geçici bir kullanıcı (`DynamicUser`) ve yalnız `CAP_DAC_READ_SEARCH` yetkisi.
-- systemd kısıtları: `ProtectSystem=strict`, `ProtectHome=yes`, `PrivateNetwork=yes`, `NoNewPrivileges=yes`,
-  `ProtectKernelTunables=yes`, `RestrictAddressFamilies=AF_UNIX`.
-- Parametre almaz. Ham sayacı asla vermez; en az 1 saniyelik ortalamayı yuvarlanmış watt olarak verir.
-  Sık sorulsa da değer daha sık yenilenmez (PLATYPUS, CVE-2020-8694).
-- `energy_uj` izinleri hiçbir zaman `chmod` veya udev kuralıyla gevşetilmez.
-- Kalan risk: makinedeki diğer kullanıcılar kaba güç değerini görebilir.
-
 ### Kara kutu ve sistem raporu
 
 - Kayıt klasörü 0700, dosyalar 0600; boyu sınırlı, panelden silinebilir ve kapatılabilir.

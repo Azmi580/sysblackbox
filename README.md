@@ -1,25 +1,49 @@
-<img src="paketleme/simge/sysblackbox.svg" alt="" width="96" align="left">
+<div align="center">
+
+<img src="packaging/icons/sysblackbox.svg" alt="sysblackbox logo: a black box with a pulse line" width="128">
 
 # sysblackbox
 
-[![CI](https://github.com/Azmi580/sysblackbox/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Azmi580/sysblackbox/actions/workflows/ci.yml)
-[![License: GPL-3.0-or-later](https://img.shields.io/badge/license-GPL--3.0--or--later-35C5F0)](LICENSE)
-[![Ubuntu 20.04 | 22.04 | 24.04 | 26.04](https://img.shields.io/badge/Ubuntu-20.04%20%7C%2022.04%20%7C%2024.04%20%7C%2026.04-E95420?logo=ubuntu&logoColor=white)](#install)
-[![Rust](https://img.shields.io/badge/Rust-1.85%2B-B7410E?logo=rust&logoColor=white)](Cargo.toml)
-![GTK 4](https://img.shields.io/badge/GTK-4-4A86CF?logo=gtk&logoColor=white)
-[![ROS: Noetic | Foxy – Lyrical](https://img.shields.io/badge/ROS-Noetic%20%7C%20Foxy%20%E2%80%93%20Lyrical-22314E?logo=ros&logoColor=white)](#ros)
-[![No telemetry](https://img.shields.io/badge/telemetry-none-2EA44F)](#privacy)
+### Your computer slowed down. Now it tells you why.
 
-[Türkçe](README.tr.md) · Developed by **Azmi Öztaş** · [GPL-3.0-or-later](LICENSE)
+A task manager for Ubuntu that records like a flight recorder and names the cause of a slowdown in plain language.
 
-**A task manager for Ubuntu that tells you why your computer is slow.**
+<p>
+  <a href="https://github.com/Azmi580/sysblackbox/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/Azmi580/sysblackbox/actions/workflows/ci.yml/badge.svg?branch=main"></a>
+  <a href="LICENSE"><img alt="License" src="https://img.shields.io/badge/license-GPL--3.0--or--later-35C5F0"></a>
+  <a href="#privacy"><img alt="No telemetry" src="https://img.shields.io/badge/telemetry-none-2EA44F"></a>
+  <a href="#privacy"><img alt="No root needed" src="https://img.shields.io/badge/root-not%20needed-2EA44F"></a>
+  <a href="CONTRIBUTING.md"><img alt="PRs welcome" src="https://img.shields.io/badge/PRs-welcome-FF7A45"></a>
+  <a href="https://github.com/Azmi580/sysblackbox/commits/main"><img alt="Last commit" src="https://img.shields.io/github/last-commit/Azmi580/sysblackbox?label=last%20commit&color=6E7781"></a>
+  <img alt="Turkish, English" src="https://img.shields.io/badge/language-English%20%7C%20T%C3%BCrk%C3%A7e-8957E5">
+</p>
+<p>
+  <a href="#install"><img alt="Ubuntu 20.04, 22.04, 24.04, 26.04" src="https://img.shields.io/badge/Ubuntu-20.04%20%7C%2022.04%20%7C%2024.04%20%7C%2026.04-E95420?logo=ubuntu&logoColor=white"></a>
+  <a href="Cargo.toml"><img alt="Rust" src="https://img.shields.io/badge/Rust-1.85%2B-B7410E?logo=rust&logoColor=white"></a>
+  <img alt="GTK 4" src="https://img.shields.io/badge/GTK-4-4A86CF?logo=gtk&logoColor=white">
+  <a href="#ros"><img alt="ROS: Noetic, Foxy – Lyrical" src="https://img.shields.io/badge/ROS-Noetic%20%7C%20Foxy%20%E2%80%93%20Lyrical-22314E?logo=ros&logoColor=white"></a>
+  <img alt="Docker, Podman" src="https://img.shields.io/badge/Docker%20%7C%20Podman-monitoring-2496ED?logo=docker&logoColor=white">
+</p>
 
-It keeps a short history of your computer, names the cause of a slowdown in plain language and shows the
-measurements behind it. If the evidence is not enough, it says so instead of guessing.
+**[Install](#install) · [Features](#features) · [Screenshots](#screenshots) · [ROS](#ros) · [Privacy](#privacy) · [Türkçe](README.tr.md)**
 
-![Summary page naming the cause of a slowdown](docs/ekran/en/ozet-sorun.png)
+<img src="docs/ekran/en/tanitim.gif" alt="Overview, History, Processor, Robotics and Games pages in turn" width="860">
 
-> **Status:** early development, no release yet. See [Known limits](#known-limits) for what has not been tested.
+<sub>Values in the screenshots are demo data. Developed by **Azmi Öztaş**.</sub>
+
+</div>
+
+> [!NOTE]
+> Early development, no release yet. See [Known limits](#known-limits) for what has not been tested.
+
+## Why another task manager?
+
+| A usual task manager | sysblackbox |
+|---|---|
+| Shows what is happening **now** | Also shows what happened **then**: 24 hours in detail, 30 days in summary |
+| "CPU 100%" | "The processor is slowing itself down because it is hot", with the evidence |
+| Leaves the reading to you | Names the cause; if the evidence is not enough, it does not guess |
+| Does not know about ROS | When a topic slows down, shows what the computer was going through |
 
 ## Features
 
@@ -33,7 +57,8 @@ measurements behind it. If the evidence is not enough, it says so instead of gue
 
 **See everything**
 - Processor (every core), memory, disks, network, battery, fans
-- NVIDIA graphics: usage, VRAM, temperature, power, clocks, throttling reasons, processes
+- Graphics cards: NVIDIA, Intel and AMD, integrated and discrete. Usage, memory, temperature, power and clocks, as far as
+  the card reports them
 - Disk health (bad sectors on SATA drives) and battery wear
 - Docker and Podman containers, view only
 - Usage and temperature in the top bar
@@ -69,21 +94,30 @@ Pages for hardware you do not have stay hidden or say so.
 
 ## Install
 
-> No release has been published yet. These steps apply once the first one is on the
-> [Releases](https://github.com/Azmi580/sysblackbox/releases) page. Until then, [build from source](#build-from-source).
+**Ubuntu 22.04, 24.04 and 26.04.** Paste one command into a terminal:
 
-Download the package for your Ubuntu version and run one command in the download folder:
+```sh
+wget -O /tmp/sysblackbox.deb https://github.com/Azmi580/sysblackbox/releases/latest/download/sysblackbox.deb && sudo apt install /tmp/sysblackbox.deb
+```
 
-| Ubuntu | Command |
-|---|---|
-| 22.04, 24.04, 26.04 | `sudo apt install ./sysblackbox_0.1.0_amd64.deb` |
-| 20.04 | `sudo apt install ./sysblackbox_0.1.0_ubuntu20.04_amd64.deb` |
+**Ubuntu 20.04:**
 
-The 20.04 package has **no window**, because Ubuntu 20.04 does not include GTK 4. It shows usage and temperature in
-the top bar and the current values in its menu.
+```sh
+wget -O /tmp/sysblackbox-ubuntu20.04.deb https://github.com/Azmi580/sysblackbox/releases/latest/download/sysblackbox-ubuntu20.04.deb && sudo apt install /tmp/sysblackbox-ubuntu20.04.deb
+```
 
-Open **sysblackbox** from the application menu. It does not start at login by default; turn on **Start at login**
-in the top bar icon's menu if you want it. Open the floating overlay from the menu or with `sysblackbox --mini`.
+If you would rather not download from the terminal, get the `.deb` from
+[Releases](https://github.com/Azmi580/sysblackbox/releases/latest). To update, run the same command again.
+
+> [!IMPORTANT]
+> The first release is not out yet; these commands will work once it is. Until then,
+> [build from source](#build-from-source).
+
+Then open **sysblackbox** from the app menu. It does not start at login by default; tick **Start at login** in the
+top bar icon's menu if you want that. Open the floating overlay from the menu or with `sysblackbox --mini`.
+
+The 20.04 package has **no window**, because Ubuntu 20.04 does not ship GTK 4. It shows usage and temperature in the top
+bar and current values in its menu.
 
 <details>
 <summary>Uninstall</summary>
@@ -101,14 +135,12 @@ rm -r ~/.local/state/sysblackbox ~/.config/sysblackbox   # optional: recorded hi
 | Package | Adds | Needs |
 |---|---|---|
 | `sysblackbox-ros` | Robotics page and ROS recording | An existing ROS installation |
-| `sysblackbox-watt` | Processor power in watts | Ubuntu 22.04 or later, a system service |
 
-Install them the same way, for example `sudo apt install ./sysblackbox-ros_0.1.0_all.deb`.
+Install them the same way, after the main package:
 
-**Before installing `sysblackbox-watt`:** Linux lets only root read the processor's power counter. The service runs
-as a temporary user with one capability, `CAP_DAC_READ_SEARCH`, which can read files regardless of permissions. It is
-sandboxed, has no network access and takes no input. Every user and program on the computer can see the rounded watt
-value, so do not install it on a computer shared with people you do not trust.
+```sh
+wget -O /tmp/sysblackbox-ros.deb https://github.com/Azmi580/sysblackbox/releases/latest/download/sysblackbox-ros.deb && sudo apt install /tmp/sysblackbox-ros.deb
+```
 
 ## ROS
 
@@ -170,7 +202,7 @@ On Ubuntu 22.04:
 sudo apt install build-essential dpkg-dev pkg-config cargo-1.91 rustc-1.91 libgtk-4-dev libadwaita-1-dev
 git clone https://github.com/Azmi580/sysblackbox.git
 cd sysblackbox
-./paketleme/deb-olustur.sh
+./packaging/build-deb.sh
 sudo apt install ./target/paket/sysblackbox_0.1.0_amd64.deb
 ```
 
@@ -180,20 +212,20 @@ Ubuntu will not install on older ones.
 ## Known limits
 
 The package was installed, opened and removed in clean 22.04, 24.04 and 26.04 containers; the 20.04 package in a
-20.04 container ([results](konteyner/SONUCLAR.md), in Turkish). Development happens on one Ubuntu 22.04 laptop with
+20.04 container ([results](tests/containers/RESULTS.md), in Turkish). Development happens on one Ubuntu 22.04 laptop with
 an Intel processor and an NVIDIA card.
 
 **Not tested yet**
 - Wayland sessions
-- AMD processors
+- AMD processors and AMD graphics cards (checked with simulated data only)
 - A real GNOME desktop on 20.04, 24.04 or later
 - Other NVIDIA cards
 - FPS with a real game
-- Processor power (`sysblackbox-watt`) on real hardware
 
 **Not available**
-- Intel and AMD graphics cards
+- Processor power in watts: Linux lets only root read it
 - Health data for NVMe drives
+- Temperature and power on Intel graphics; its usage counts only your own programs
 - Fan speed, if your computer does not report it
 - Ending processes that belong to root or other users
 

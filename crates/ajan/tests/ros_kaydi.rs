@@ -37,8 +37,8 @@ impl Drop for Gecici {
 fn yayinci(ad: &str, klasor: &Path) -> Surec {
     let komut = Command::new("/bin/bash")
         .args(["-c", "for s in /opt/ros/*/setup.bash; do . \"$s\"; done; exec python3 \"$0\" \"$@\""])
-        .arg(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/ros_yayinci.py"))
-        .args([ad, "20"])
+        .arg(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../ros/tests/helpers/publisher_ros2.py"))
+        .args(["ayarli", "/kayit_deneme", ad, &format!("{ad}/nokta"), "20"])
         .envs(ROS_ORTAMI)
         .env("ROS_LOG_DIR", klasor)
         .stdin(Stdio::piped())
@@ -183,7 +183,7 @@ fn hiz_dususu_ve_kayip_node_kara_kutuya_girer() {
     // Mesajın içi ve komut satırı diske girmez.
     for dosya in std::fs::read_dir(g.0.join("sysblackbox")).unwrap().flatten() {
         let icerik = String::from_utf8_lossy(&std::fs::read(dosya.path()).unwrap_or_default()).into_owned();
-        for yasak in ["mesajin_icerigi", "ros_yayinci.py", "PointStamped"] {
+        for yasak in ["mesajin_icerigi", "publisher_ros2.py", "PointStamped"] {
             assert!(!icerik.contains(yasak), "{yasak}: {:?}", dosya.path());
         }
     }

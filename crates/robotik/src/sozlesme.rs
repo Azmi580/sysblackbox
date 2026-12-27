@@ -1,4 +1,4 @@
-//! Köprünün satırları. Alanların açıklaması `ros/SOZLESME.md`, ROS 1 farkları `ros1/FARKLAR.md`.
+//! Köprünün satırları. Alanların açıklaması ve ROS 1 farkları `ros/PROTOCOL.md`.
 //!
 //! Bilinmeyen alan atlanır; eksik ya da `null` alan varsayılan değerini alır. Bilinmeyen `tur` ve bilinmeyen
 //! durum adı hata değildir. ROS 1'in ek alanları (`roscore`, `sim_saati`) ROS 2'de `None` kalır.
@@ -374,7 +374,7 @@ mod testler {
     /// Belgedeki örneklerin hepsi okunmalı; sözleşme değişirse ilk burası söyler.
     #[test]
     fn sozlesme_belgesindeki_ornekler() {
-        let belge = include_str!("../../../ros/SOZLESME.md");
+        let belge = include_str!("../../../ros/PROTOCOL.md");
         let mut turler = std::collections::BTreeSet::new();
         for s in belge.lines().filter(|s| s.starts_with("{\"tur\"")) {
             let satir = coz(s);

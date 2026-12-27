@@ -39,7 +39,7 @@ fn kopru_cocuklari() -> Vec<PathBuf> {
         let stat = std::fs::read_to_string(p.join("stat")).unwrap_or_default();
         let ata = stat.rsplit(") ").next().and_then(|s| s.split(' ').nth(1).map(str::to_owned));
         let ad = std::fs::read(p.join("cmdline")).unwrap_or_default();
-        ata.as_deref() == Some(&ben) && (ad.is_empty() || String::from_utf8_lossy(&ad).contains("kopru.py"))
+        ata.as_deref() == Some(&ben) && (ad.is_empty() || String::from_utf8_lossy(&ad).contains("ros2/bridge.py"))
     };
     std::fs::read_dir("/proc").unwrap().flatten().map(|g| g.path()).filter(cocuk_mu).collect()
 }
@@ -49,8 +49,9 @@ fn kopru_cocuklari() -> Vec<PathBuf> {
 fn gercek_kopru() {
     assert!(ros_var_mi());
     let yayinci = Command::new("/bin/bash")
-        .args(["-c", "for s in /opt/ros/*/setup.bash; do . \"$s\"; done; exec python3 \"$0\""])
-        .arg(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/yayinci.py"))
+        .args(["-c", "for s in /opt/ros/*/setup.bash; do . \"$s\"; done; exec python3 \"$0\" \"$@\""])
+        .arg(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../ros/tests/helpers/publisher_ros2.py"))
+        .args(["ayarli", "/robotik_deneme", "yayinci", "nokta", "20"])
         .envs(ORTAM)
         .stdin(Stdio::null())
         .spawn()
