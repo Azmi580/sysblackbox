@@ -1,6 +1,8 @@
 //! Pil izleme çekirdeği (GTK'sız): kapasite/durum/güç biçimleme,
 //! kullanılabilirlik durum makinesi, demo üreticisi ve arka plan okuyucu.
 
+use std::cmp::Ordering;
+use std::collections::HashMap;
 use std::path::Path;
 use std::sync::mpsc::{self, Receiver};
 use std::sync::{Arc, Condvar, Mutex};
@@ -9,12 +11,16 @@ use std::time::Duration;
 
 use kaynaklar::pil::{pilleri_oku, Birim, Kapasite, Pil, PilDurumu, PIL_KOKU};
 use ortak::metin::{doldur, Dil, Metin};
+use ortak::olcum::Gpu;
 
 use crate::bicim::{ondalik, watt};
 use crate::konteyner::KullanilabilirlikDurumu;
 
 const GORUNUR_ARALIK: Duration = Duration::from_secs(5);
 const GIZLI_ARALIK: Duration = Duration::from_secs(60);
+pub const EN_COK_PIL_GPU_PROGRAM: usize = 10;
+const EN_COK_PIL_GPU: usize = 16;
+const EN_COK_PIL_GPU_ISLEM: usize = 256;
 
 /// Kapasiteyi birimine göre iki dilde biçimler (`µWh` -> `Wh`, `µAh` -> `mAh`).
 pub fn kapasite_bicimle(deger: u64, birim: Birim, dil: Dil) -> String {
@@ -57,6 +63,64 @@ pub fn pil_guc_metni(guc_w: f32, durum: PilDurumu, dil: Dil, m: &'static Metin) 
         PilDurumu::Bosaliyor => doldur(m.pil_guc_tuketim, &[("guc", &w)]),
         PilDurumu::SarjOlmuyor | PilDurumu::Dolu | PilDurumu::Bilinmiyor => w,
     }
+}
+
+/// Pildeyken NVIDIA ekran kartını kullanan programın toplulaştırılmış özeti.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GpuProgramOzeti {
+    pub ad: String,
+    pub vram_bayt: Option<u64>,
+}
+
+/// Pil boşalırken NVIDIA kartını kullanan programları ada göre toplayıp
+/// VRAM'e göre (büyükten küçüğe, en çok 10) sıralar.
+///
+/// Pil boşalmıyorsa, pil yoksa ya da GPU/işlem listesi boşsa boş liste döner.
+pub fn pilden_gpu_programlari(
+    piller: &[Pil],
+    gpular: &[Gpu],
+    bilinmeyen_ad: &str,
+) -> Vec<GpuProgramOzeti> {
+    if !piller.iter().any(|p| p.durum == PilDurumu::Bosaliyor) || gpular.is_empty() {
+        return Vec::new();
+    }
+
+    let mut toplam: HashMap<String, Option<u64>> = HashMap::new();
+    for gpu in gpular.iter().take(EN_COK_PIL_GPU) {
+        for islem in gpu.islemler.iter().take(EN_COK_PIL_GPU_ISLEM) {
+            let temiz = islem.ad.trim();
+            let ad = if temiz.is_empty() {
+                bilinmeyen_ad
+            } else {
+                temiz
+            };
+            match toplam.get_mut(ad) {
+                Some(mevcut) => match (*mevcut, islem.vram) {
+                    (Some(a), Some(b)) => *mevcut = Some(a.saturating_add(b)),
+                    (None, Some(b)) => *mevcut = Some(b),
+                    _ => {}
+                },
+                None => {
+                    toplam.insert(ad.to_owned(), islem.vram);
+                }
+            }
+        }
+    }
+
+    let mut sonuc: Vec<GpuProgramOzeti> = toplam
+        .into_iter()
+        .map(|(ad, vram_bayt)| GpuProgramOzeti { ad, vram_bayt })
+        .collect();
+
+    // VRAM'i bilinenler önce ve büyükten küçüğe; eşitse ada göre
+    sonuc.sort_by(|a, b| match (a.vram_bayt, b.vram_bayt) {
+        (Some(va), Some(vb)) => vb.cmp(&va).then_with(|| a.ad.cmp(&b.ad)),
+        (Some(_), None) => Ordering::Less,
+        (None, Some(_)) => Ordering::Greater,
+        (None, None) => a.ad.cmp(&b.ad),
+    });
+    sonuc.truncate(EN_COK_PIL_GPU_PROGRAM);
+    sonuc
 }
 
 /// `--demo` ve `--demo-sorun` için belirlenimli pil üreticisi (gerçek sysfs'e dokunmaz).
@@ -224,5 +288,180 @@ mod testler {
         assert_eq!(p[0].doluluk_yuzde, Some(78));
         assert_eq!(p[0].saglik_yuzde, Some(87.0));
         assert_eq!(p[0].dongu, Some(214));
+    }
+
+    fn ornek_pil(durum: PilDurumu) -> Pil {
+        Pil {
+            ad: "BAT0".to_owned(),
+            durum,
+            doluluk_yuzde: Some(60),
+            kapasite: None,
+            saglik_yuzde: None,
+            dongu: None,
+            guc_w: None,
+        }
+    }
+
+    fn ornek_gpu(islemler: Vec<(&str, Option<u64>)>) -> Gpu {
+        use ortak::olcum::GpuIslem;
+        Gpu {
+            ad: "NVIDIA Test".to_owned(),
+            mimari: None,
+            surucu: None,
+            kullanim_yuzde: None,
+            bellek_denetleyici_yuzde: None,
+            kodlayici_yuzde: None,
+            cozucu_yuzde: None,
+            vram_kullanilan: None,
+            vram_toplam: None,
+            sicaklik_c: None,
+            yavaslama_sicakligi_c: None,
+            guc_w: None,
+            guc_siniri_w: None,
+            fan_yuzde: None,
+            cekirdek_mhz: None,
+            cekirdek_en_cok_mhz: None,
+            bellek_mhz: None,
+            bellek_en_cok_mhz: None,
+            performans_durumu: None,
+            pcie_nesil: None,
+            pcie_hat: None,
+            pcie_gonderim_bayt_sn: None,
+            pcie_alim_bayt_sn: None,
+            kisitlama_nedenleri: Vec::new(),
+            islemler: islemler
+                .into_iter()
+                .enumerate()
+                .map(|(i, (ad, vram))| GpuIslem {
+                    pid: 100 + i as u32,
+                    ad: ad.to_owned(),
+                    vram,
+                })
+                .collect(),
+        }
+    }
+
+    #[test]
+    fn pilden_gpu_programlari_toplanir_siralanir_ve_onla_sinirlanir() {
+        let piller = vec![ornek_pil(PilDurumu::Bosaliyor)];
+        let gpular = vec![
+            ornek_gpu(vec![
+                ("firefox", Some(300)),
+                ("blender", Some(1500)),
+                ("firefox", Some(200)),
+                ("xorg", None),
+                ("gnome-shell", Some(400)),
+                ("app-a", None),
+                ("p1", Some(10)),
+                ("p2", Some(20)),
+                ("p3", Some(30)),
+                ("p4", Some(40)),
+                ("p5", Some(50)),
+                ("p6", Some(60)),
+                ("p7", Some(70)),
+                ("p8", Some(80)),
+            ]),
+            ornek_gpu(vec![("firefox", Some(100)), ("xorg", Some(90))]),
+        ];
+
+        let liste = pilden_gpu_programlari(&piller, &gpular, "Bilinmeyen");
+        assert_eq!(liste.len(), EN_COK_PIL_GPU_PROGRAM);
+        assert_eq!(
+            liste[0],
+            GpuProgramOzeti {
+                ad: "blender".to_owned(),
+                vram_bayt: Some(1500),
+            }
+        );
+        // firefox: 300 + 200 + 100 = 600
+        assert_eq!(
+            liste[1],
+            GpuProgramOzeti {
+                ad: "firefox".to_owned(),
+                vram_bayt: Some(600),
+            }
+        );
+        assert_eq!(
+            liste[2],
+            GpuProgramOzeti {
+                ad: "gnome-shell".to_owned(),
+                vram_bayt: Some(400),
+            }
+        );
+        // xorg: None + Some(90) -> Some(90)
+        assert_eq!(
+            liste[3],
+            GpuProgramOzeti {
+                ad: "xorg".to_owned(),
+                vram_bayt: Some(90),
+            }
+        );
+        // None değerli app-a son sırada (ilk 10 dışında kaldı)
+        assert!(!liste.iter().any(|x| x.ad == "app-a"));
+
+        // None olanların Some'dan sonra geldiğini ve ada göre sıralandığını doğrula
+        let kucuk = pilden_gpu_programlari(
+            &piller,
+            &[ornek_gpu(vec![
+                ("z-yok", None),
+                ("a-yok", None),
+                ("b-var", Some(50)),
+                ("  ", None),
+            ])],
+            "Bilinmeyen",
+        );
+        assert_eq!(
+            kucuk,
+            vec![
+                GpuProgramOzeti {
+                    ad: "b-var".to_owned(),
+                    vram_bayt: Some(50),
+                },
+                GpuProgramOzeti {
+                    ad: "Bilinmeyen".to_owned(),
+                    vram_bayt: None,
+                },
+                GpuProgramOzeti {
+                    ad: "a-yok".to_owned(),
+                    vram_bayt: None,
+                },
+                GpuProgramOzeti {
+                    ad: "z-yok".to_owned(),
+                    vram_bayt: None,
+                },
+            ]
+        );
+    }
+
+    #[test]
+    fn pilden_gpu_programlari_yalniz_bosalirken_ve_dolu_listede_gorunur() {
+        let dolu_gpu = vec![ornek_gpu(vec![("blender", Some(1024))])];
+
+        // Yalnız Bosaliyor durumunda görünür
+        assert_eq!(
+            pilden_gpu_programlari(&[ornek_pil(PilDurumu::Bosaliyor)], &dolu_gpu, "?").len(),
+            1
+        );
+
+        // Şarjda, dolu, şarj olmuyor, bilinmiyor -> gizli
+        for durum in [
+            PilDurumu::SarjOluyor,
+            PilDurumu::Dolu,
+            PilDurumu::SarjOlmuyor,
+            PilDurumu::Bilinmiyor,
+        ] {
+            assert!(
+                pilden_gpu_programlari(&[ornek_pil(durum)], &dolu_gpu, "?").is_empty(),
+                "durum={durum:?}"
+            );
+        }
+
+        // Pil yok -> gizli
+        assert!(pilden_gpu_programlari(&[], &dolu_gpu, "?").is_empty());
+
+        // NVIDIA yok veya işlem listesi boş -> gizli
+        let bosaliyor = vec![ornek_pil(PilDurumu::Bosaliyor)];
+        assert!(pilden_gpu_programlari(&bosaliyor, &[], "?").is_empty());
+        assert!(pilden_gpu_programlari(&bosaliyor, &[ornek_gpu(vec![])], "?").is_empty());
     }
 }

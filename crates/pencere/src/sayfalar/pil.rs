@@ -7,17 +7,19 @@ use std::sync::mpsc::Receiver;
 use std::time::{Duration, Instant};
 
 use adw::prelude::*;
+use gtk::pango;
 
-use kaynaklar::pil::Pil;
+use kaynaklar::pil::{Pil, PilDurumu};
+use ortak::ayar::Ayar;
 use ortak::metin::{doldur, metin, Dil, Metin};
-use ortak::olcum::Olcum;
+use ortak::olcum::{Gpu, Olcum};
 
-use crate::bicim::{pencere_suresi, watt, yuzde_tamsayi};
+use crate::bicim::{bayt, pencere_suresi, watt, yuzde_tamsayi};
 use crate::gecmis::HalkaTampon;
 use crate::grafik::{cizgi_grafik_ciz, CizgiGrafikAyar};
 use crate::pil::{
-    arka_plan_baslat, kapasite_bicimle, pil_durumu_metni, pil_guc_metni, saglik_yuzde_bicimle,
-    DemoPilUretici, PilKolu, PilKullanilabilirlik,
+    arka_plan_baslat, kapasite_bicimle, pil_durumu_metni, pil_guc_metni, pilden_gpu_programlari,
+    saglik_yuzde_bicimle, DemoPilUretici, GpuProgramOzeti, PilKolu, PilKullanilabilirlik,
 };
 use crate::renk::RenkPaleti;
 use crate::sayfalar::{
@@ -43,6 +45,10 @@ struct PilKarti {
     doluluk_grafik: gtk::DrawingArea,
     guc_grafik_kutu: gtk::Box,
     guc_grafik: gtk::DrawingArea,
+    gpu_kart: gtk::Box,
+    gpu_liste: gtk::Box,
+    gpu_satir_adlari: Vec<String>,
+    gpu_satir_vramlar: Vec<gtk::Label>,
     ayrinti_kutu: gtk::Box,
     tam_kapasite: AnahtarDegerSatir,
     fabrika_kapasite: AnahtarDegerSatir,
@@ -65,6 +71,8 @@ struct SayfaIci {
     kartlar_kutu: gtk::Box,
     pil_kimlikleri: Vec<String>,
     pil_kartlari: Vec<PilKarti>,
+    son_piller: Vec<Pil>,
+    son_gpular: Vec<Gpu>,
 }
 
 pub struct PilSayfasi {
@@ -117,6 +125,8 @@ impl PilSayfasi {
             kartlar_kutu,
             pil_kimlikleri: Vec::new(),
             pil_kartlari: Vec::new(),
+            son_piller: Vec::new(),
+            son_gpular: Vec::new(),
         }));
 
         if demo {
@@ -175,6 +185,9 @@ impl Sayfa for PilSayfasi {
             ic.kullanilabilirlik.goster();
             if let Some(ref kol) = ic.kol {
                 kol.gorunurluk_ayarla(true);
+                if !ic.son_piller.is_empty() {
+                    ic.gorunumu_yansit();
+                }
             } else if ic.demo {
                 let ozet = ic.demo_adim_uret();
                 ic.bekleyen_kenar_ozet = ozet;
@@ -191,6 +204,22 @@ impl Sayfa for PilSayfasi {
             if let Some(ref kol) = ic.kol {
                 kol.gorunurluk_ayarla(false);
             }
+        }
+    }
+
+    fn guncelle(&mut self, olcum: &Olcum, _ayar: &Ayar) {
+        if let Ok(mut ic) = self.ic.try_borrow_mut() {
+            ic.son_gpular = olcum.gpular.clone();
+            if ic.gorunur {
+                ic.gpu_programlarini_yansit();
+            }
+        }
+    }
+
+    fn temizle(&mut self) {
+        if let Ok(mut ic) = self.ic.try_borrow_mut() {
+            ic.son_gpular.clear();
+            ic.gpu_programlarini_yansit();
         }
     }
 
@@ -259,6 +288,7 @@ impl SayfaIci {
         let dil = self.dil;
         let m = metin(dil);
         self.kullanilabilirlik.okuma_sonucu(piller.len());
+        self.son_piller = piller.to_vec();
         let ozet = kenar_ozeti_olustur(piller, dil, m);
 
         if piller.is_empty() {
@@ -293,19 +323,51 @@ impl SayfaIci {
             }
         }
 
-        if !self.gorunur {
-            return ozet;
-        }
-
-        self.durum_sayfa.set_visible(false);
-        self.kartlar_kutu.set_visible(true);
-
-        let coklu = piller.len() > 1;
-        for (kart, pil) in self.pil_kartlari.iter().zip(piller) {
-            kart_guncelle(kart, pil, coklu, dil, m);
+        if self.gorunur {
+            self.gorunumu_yansit();
         }
 
         ozet
+    }
+
+    fn gorunumu_yansit(&mut self) {
+        if self.son_piller.is_empty() {
+            return;
+        }
+        let dil = self.dil;
+        let m = metin(dil);
+        self.durum_sayfa.set_visible(false);
+        self.kartlar_kutu.set_visible(true);
+
+        let coklu = self.son_piller.len() > 1;
+        for (kart, pil) in self.pil_kartlari.iter().zip(&self.son_piller) {
+            kart_guncelle(kart, pil, coklu, dil, m);
+        }
+        self.gpu_programlarini_yansit();
+    }
+
+    fn gpu_programlarini_yansit(&mut self) {
+        let dil = self.dil;
+        let m = metin(dil);
+        let programlar =
+            pilden_gpu_programlari(&self.son_piller, &self.son_gpular, m.gpu_bilinmeyen_islem);
+        // Birden çok pil varsa aynı GPU listesini yinelememek için ilk boşalan pil kartında göster
+        let hedef_indeks = if programlar.is_empty() {
+            None
+        } else {
+            self.son_piller
+                .iter()
+                .position(|p| p.durum == PilDurumu::Bosaliyor)
+        };
+
+        for (i, kart) in self.pil_kartlari.iter_mut().enumerate() {
+            if hedef_indeks == Some(i) {
+                gpu_program_kartini_guncelle(kart, &programlar, dil);
+                kart.gpu_kart.set_visible(true);
+            } else {
+                kart.gpu_kart.set_visible(false);
+            }
+        }
     }
 
     fn kartlari_kur(&mut self, kimlikler: Vec<String>) {
@@ -416,7 +478,21 @@ fn pil_karti_kur(
     guc_grafik_kutu.set_visible(false);
     kapsayici.append(&guc_grafik_kutu);
 
-    // 3. Ayrıntı kartı (kapasite ve döngü)
+    // 3. Pildeyken NVIDIA kartını kullanan programlar (ayrıntılardan önce)
+    let gpu_kart = kart_kutusu(Some(m.pil_gpu_programlar_baslik));
+    let gpu_aciklama = gtk::Label::new(None);
+    gpu_aciklama.set_text(m.pil_gpu_programlar_aciklama);
+    gpu_aciklama.set_xalign(0.0);
+    gpu_aciklama.set_wrap(true);
+    gpu_aciklama.add_css_class("soluk-yazi");
+    gpu_kart.append(&gpu_aciklama);
+
+    let gpu_liste = gtk::Box::new(gtk::Orientation::Vertical, 6);
+    gpu_kart.append(&gpu_liste);
+    gpu_kart.set_visible(false);
+    kapsayici.append(&gpu_kart);
+
+    // 4. Ayrıntı kartı (kapasite ve döngü)
     let ayrinti_kutu = kart_kutusu(Some(m.pil_ayrinti_baslik));
     let tam_kapasite = AnahtarDegerSatir::yeni(m.pil_tam_kapasite);
     let fabrika_kapasite = AnahtarDegerSatir::yeni(m.pil_fabrika_kapasite);
@@ -442,6 +518,10 @@ fn pil_karti_kur(
             doluluk_grafik,
             guc_grafik_kutu,
             guc_grafik,
+            gpu_kart,
+            gpu_liste,
+            gpu_satir_adlari: Vec::new(),
+            gpu_satir_vramlar: Vec::new(),
             ayrinti_kutu,
             tam_kapasite,
             fabrika_kapasite,
@@ -527,6 +607,54 @@ fn kart_guncelle(kart: &PilKarti, pil: &Pil, coklu: bool, dil: Dil, m: &'static 
         None => kart.dongu.gizle(),
     }
     kart.ayrinti_kutu.set_visible(ayrinti_var);
+}
+
+fn gpu_program_kartini_guncelle(kart: &mut PilKarti, programlar: &[GpuProgramOzeti], dil: Dil) {
+    let adlar_degisti = kart.gpu_satir_adlari.len() != programlar.len()
+        || !kart
+            .gpu_satir_adlari
+            .iter()
+            .zip(programlar)
+            .all(|(eski, yeni)| eski == &yeni.ad);
+
+    if adlar_degisti {
+        while let Some(cocuk) = kart.gpu_liste.first_child() {
+            kart.gpu_liste.remove(&cocuk);
+        }
+        kart.gpu_satir_vramlar.clear();
+        kart.gpu_satir_adlari = programlar.iter().map(|p| p.ad.clone()).collect();
+
+        for prog in programlar {
+            let satir = gtk::Box::new(gtk::Orientation::Horizontal, 10);
+
+            let ad_etiket = gtk::Label::new(None);
+            ad_etiket.set_text(&prog.ad);
+            ad_etiket.set_xalign(0.0);
+            ad_etiket.set_hexpand(true);
+            ad_etiket.set_ellipsize(pango::EllipsizeMode::End);
+
+            let vram_etiket = gtk::Label::new(None);
+            vram_etiket.set_xalign(1.0);
+            vram_etiket.add_css_class("soluk-yazi");
+            vram_etiket.add_css_class("sayisal");
+            vram_etiket.set_visible(false);
+
+            satir.append(&ad_etiket);
+            satir.append(&vram_etiket);
+            kart.gpu_liste.append(&satir);
+            kart.gpu_satir_vramlar.push(vram_etiket);
+        }
+    }
+
+    for (etiket, prog) in kart.gpu_satir_vramlar.iter().zip(programlar) {
+        match prog.vram_bayt {
+            Some(v) => {
+                etiket.set_text(&bayt(v, dil));
+                etiket.set_visible(true);
+            }
+            None => etiket.set_visible(false),
+        }
+    }
 }
 
 fn grafik_baslik_satiri(baslik: &str, pencere: &str) -> gtk::Box {
