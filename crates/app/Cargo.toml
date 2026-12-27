@@ -8,10 +8,10 @@ authors.workspace = true
 repository.workspace = true
 
 [dependencies]
-ortak = { path = "../ortak" }
-kaynaklar = { path = "../kaynaklar", features = ["dbus"] }
-robotik = { path = "../robotik" }
-oyun = { path = "../oyun" }
+ortak = { path = "../common" }
+kaynaklar = { path = "../sources", features = ["dbus"] }
+robotik = { path = "../robotics" }
+oyun = { path = "../gaming" }
 serde.workspace = true
 serde_json.workspace = true
 serde_yaml_ng.workspace = true

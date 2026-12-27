@@ -12,8 +12,8 @@ Thanks for helping. Turkish and English are both welcome in issues and pull requ
 
 ## Rules that code must follow
 
-Decisions and their reasons are in [docs/MIMARI.md](docs/MIMARI.md), security rules in
-[docs/GUVENLIK.md](docs/GUVENLIK.md) (both Turkish). The short version:
+Decisions and their reasons are in [docs/architecture.md](docs/architecture.md), security rules in
+[docs/security.md](docs/security.md) (both Turkish). The short version:
 
 - The app and the agent never ask for root and never connect to the internet.
 - Command lines, window titles and file paths are never recorded.

@@ -27,7 +27,7 @@ Ubuntu için, geçmişi kara kutu gibi kaydeden ve yavaşlığın nedenini açı
 
 **[Kurulum](#kurulum) · [Özellikler](#özellikler) · [Görüntüler](#görüntüler) · [ROS](#ros) · [Gizlilik](#gizlilik) · [English](README.md)**
 
-<img src="docs/ekran/tanitim.gif" alt="Özet, Geçmiş, İşlemci, Robotik ve Oyun sayfaları sırayla" width="860">
+<img src="docs/images/tour.gif" alt="Özet, Geçmiş, İşlemci, Robotik ve Oyun sayfaları sırayla" width="860">
 
 <sub>Görüntülerdeki değerler deneme verisidir. **Azmi Öztaş** tarafından geliştirilmiştir.</sub>
 
@@ -82,15 +82,15 @@ gizlenir ya da olmadığını yazar.
 
 | Geçmiş: istediğin ana dön | Her çekirdek ayrı |
 |---|---|
-| ![Geçmiş: istediğin ana dön](docs/ekran/gecmis.png) | ![Her çekirdek ayrı](docs/ekran/islemci.png) |
+| ![Geçmiş: istediğin ana dön](docs/images/history.png) | ![Her çekirdek ayrı](docs/images/processor.png) |
 
 | ROS topic'leri | FPS ve takılmalar |
 |---|---|
-| ![ROS topic'leri](docs/ekran/robotik.png) | ![FPS ve takılmalar](docs/ekran/oyun.png) |
+| ![ROS topic'leri](docs/images/robotics.png) | ![FPS ve takılmalar](docs/images/games.png) |
 
 | Docker ve Podman | Açık tema |
 |---|---|
-| ![Docker ve Podman](docs/ekran/konteyner.png) | ![Açık tema](docs/ekran/acik-tema.png) |
+| ![Docker ve Podman](docs/images/containers.png) | ![Açık tema](docs/images/light-theme.png) |
 
 ## Kurulum
 
@@ -164,7 +164,7 @@ wget -O /tmp/sysblackbox-ros.deb https://github.com/Azmi580/sysblackbox/releases
 ## Ayarlar
 
 Kendi ayarlarını `~/.config/sysblackbox/ayar.yaml` dosyasına yaz, sonra sysblackbox'tan çıkıp yeniden aç. Bütün
-seçeneklerin açıklaması [config/varsayilan.yaml](config/varsayilan.yaml) içinde. En çok işe yarayanlar:
+seçeneklerin açıklaması [config/default.yaml](config/default.yaml) içinde. En çok işe yarayanlar:
 
 ```yaml
 kara_kutu:
@@ -191,7 +191,7 @@ bildirim:
 - **Yeri:** `~/.local/state/sysblackbox`; yalnız senin kullanıcın okuyabilir.
 - **Silmek için:** Geçmiş sayfası → **Kaydı sil**. Kaydı durdurmak için `acik: false` yaz.
 
-Pencere ve ajan normal kullanıcı yetkisiyle çalışır, asla root istemez. Ayrıntı: [docs/GUVENLIK.md](docs/GUVENLIK.md).
+Pencere ve ajan normal kullanıcı yetkisiyle çalışır, asla root istemez. Ayrıntı: [docs/security.md](docs/security.md).
 
 ## Kaynaktan derleme
 

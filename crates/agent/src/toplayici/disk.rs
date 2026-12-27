@@ -235,7 +235,7 @@ mod testler {
 }
 
 #[cfg(test)]
-#[path = "../../../ortak/tests/rastgele.rs"]
+#[path = "../../../common/tests/rastgele.rs"]
 mod rastgele;
 
 #[cfg(test)]

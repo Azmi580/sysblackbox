@@ -60,8 +60,8 @@ if [[ -n $PENCERESIZ ]]; then
 fi
 
 # Masaüstü dosyasının adı uygulama kimliğiyle aynı olmalı; yoksa GNOME pencereyi simgeyle eşleştirmez.
-KIMLIK=$(sed -nE 's/^(pub\(crate\) )?const UYGULAMA_KIMLIGI: &str = "([A-Za-z0-9._-]*)";$/\2/p' "$KOK/crates/pencere/src/main.rs")
-[[ -n $KIMLIK ]] || hata "uygulama kimliği crates/pencere/src/main.rs içinde bulunamadı"
+KIMLIK=$(sed -nE 's/^(pub\(crate\) )?const UYGULAMA_KIMLIGI: &str = "([A-Za-z0-9._-]*)";$/\2/p' "$KOK/crates/app/src/main.rs")
+[[ -n $KIMLIK ]] || hata "uygulama kimliği crates/app/src/main.rs içinde bulunamadı"
 
 # Aynı commit aynı paketi üretsin: zaman bilgisi son commit'ten gelir.
 if [[ -z ${SOURCE_DATE_EPOCH:-} ]]; then
@@ -165,7 +165,7 @@ bildirimler "${IKILILER[@]}"
 SIMGELER=$AGAC/usr/share/icons/hicolor
 install -D -m 644 "$BURASI/icons/sysblackbox.svg" "$SIMGELER/scalable/apps/sysblackbox.svg"
 install -D -m 644 "$BURASI/icons/sysblackbox-symbolic.svg" "$SIMGELER/symbolic/apps/sysblackbox-symbolic.svg"
-install -D -m 644 "$KOK/config/varsayilan.yaml" "$BELGE/examples/varsayilan.yaml"
+install -D -m 644 "$KOK/config/default.yaml" "$BELGE/examples/default.yaml"
 BAGIMLILIK=$(bagimliliklar "${IKILILER[@]/#//usr/bin/}")
 
 if [[ -n $PENCERESIZ ]]; then

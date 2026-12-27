@@ -105,7 +105,7 @@ Foxy imajına Noetic imajının `/opt/ros/noetic` klasörü eklenerek denendi (b
 
 ### Kurulu köprü
 
-`sysblackbox-ros` paketi ana paketle birlikte kuruldu; köprü `/usr/lib/sysblackbox/ros/baslat.sh` yolundan (yeni düzende `start.sh`) açıldı.
+`sysblackbox-ros` paketi ana paketle birlikte kuruldu; köprü `/usr/lib/sysblackbox/ros/start.sh` yolundan (yeni düzende `start.sh`) açıldı.
 
 | Madde | Noetic (20.04 paketiyle) | Humble | Jazzy | Lyrical |
 |---|---|---|---|---|
@@ -122,7 +122,7 @@ Rootless podman konteynerinin ana makinedeki yolu:
 
     /sys/fs/cgroup/user.slice/user-UID.slice/user@UID.service/user.slice/libpod-<kimlik>.scope/container
 
-- `crates/kaynaklar` konteyneri buldu; işlemci yüzdesi ve bellek doğru okundu.
+- `crates/sources` konteyneri buldu; işlemci yüzdesi ve bellek doğru okundu.
 - **Hata:** bellek sınırı "yok" görünüyor. `crun` sınırı `.scope` altındaki `container` grubuna yazıyor, kod ise
   `.scope` düzeyine bakıyor. Alt grubu da okuyan yama kopyada denendi, sınır doğru okundu.
 - Disk hızı görünmüyor: Ubuntu 22.04 kullanıcıya yalnız `memory` ve `pids` denetleyicisini açıyor. Bu beklenen durum.

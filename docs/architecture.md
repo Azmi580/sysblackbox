@@ -1,7 +1,7 @@
 # sysblackbox: Mimari
 
 Bilgisayarın neden yavaşladığını söyleyen görev yöneticisi. Ubuntu 22.04 için hafif ve açık kaynak.
-Durum: 0.1 adayı (2026-12-27); robotik ve oyun parçaları da yazıldı, gerçek donanım denemeleri bekliyor. Güvenlik kuralları: [GUVENLIK.md](GUVENLIK.md).
+Durum: 0.1.0 (2026-12-27). Güvenlik kuralları: [security.md](security.md).
 
 ## Hedefler
 
@@ -98,7 +98,7 @@ Panelden açılıp kapatılabilir. Çarpı yalnız pencereyi kapatır; tam çık
 ### 8. Ayarlar: açıklamalı yaml
 
 Yenileme süreleri, sıcaklık eşikleri, renk sınırları, açılış gecikmesi, grafik uzunluğu ve üst bar yazısının
-biçimi koda gömülmez, `config/varsayilan.yaml` dosyasından okunur. Kullanıcı ayarı `~/.config` altında durur.
+biçimi koda gömülmez, `config/default.yaml` dosyasından okunur. Kullanıcı ayarı `~/.config` altında durur.
 
 ### 9. Dağıtım: önce .deb, sonra PPA
 
@@ -107,7 +107,7 @@ Flatpak'in yalıtımı işlem listesi ve root servisiyle çatışır; AppImage s
 
 ### 10. Güvenlik
 
-Hiçbir parça ek yetki istemez; ajan ve pencere normal kullanıcıyla çalışır, internete çıkmaz. Kuralların tamamı [GUVENLIK.md](GUVENLIK.md) dosyasında.
+Hiçbir parça ek yetki istemez; ajan ve pencere normal kullanıcıyla çalışır, internete çıkmaz. Kuralların tamamı [security.md](security.md) dosyasında.
 
 ### 11. Görev yöneticisi
 

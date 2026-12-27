@@ -1,6 +1,6 @@
 # 0.1 çalışma planı
 
-Kararların nedeni [MIMARI.md](MIMARI.md), kurallar [GUVENLIK.md](GUVENLIK.md) içinde. Burada yalnız sıra ve bitiş ölçütü var.
+Kararların nedeni [architecture.md](architecture.md), kurallar [security.md](security.md) içinde. Burada yalnız sıra ve bitiş ölçütü var.
 
 ## Kurallar
 

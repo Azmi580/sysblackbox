@@ -8,6 +8,6 @@ authors.workspace = true
 repository.workspace = true
 
 [dependencies]
-ortak = { path = "../ortak" }
+ortak = { path = "../common" }
 serde.workspace = true
 serde_json.workspace = true

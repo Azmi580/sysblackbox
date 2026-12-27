@@ -12,7 +12,7 @@ repository.workspace = true
 dbus = ["dep:zbus"]
 
 [dependencies]
-ortak = { path = "../ortak" }
+ortak = { path = "../common" }
 serde.workspace = true
 serde_json.workspace = true
 # Docker soketine beklemeden bağlanmak için; standart kütüphanede yok.

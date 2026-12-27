@@ -20,4 +20,4 @@ Most useful to know about:
 - Ways to make the app terminate a process the user did not choose
 - Personal data appearing in the system report or the history
 
-The security rules the code must follow are in [docs/GUVENLIK.md](docs/GUVENLIK.md) (Turkish).
+The security rules the code must follow are in [docs/security.md](docs/security.md) (Turkish).

@@ -13,7 +13,7 @@ use ortak::teshis::{olcumlerden, ros::*, teshis};
 use rastgele::{dene, dene_agir};
 use std::path::{Path, PathBuf};
 
-const VARSAYILAN: &str = include_str!("../../../config/varsayilan.yaml");
+const VARSAYILAN: &str = include_str!("../../../config/default.yaml");
 const KAYIT: &str = r#"{"z":1800000000000,"s":10000,"cpu":[40,90.5],"cpu_c":[60,70],"kisma":300,"ram":[8,9],"ram_t":16,"takas_g":[1,2],"disk_o":[5,6],"disk_m":[99,100],"b_cpu":[1,2],"b_ram":[30,40],"b_disk":[50,60],"gpu":[{"ad":"G","k":[99,100],"c":[80,81],"w":[50,51],"w_s":[50,50],"kis_c":[100,100]}],"prog":[{"ad":"a","cpu":[50,60],"ram":[1,1],"bek":[5,6]}],"prog_s":30000,"ros":{"t":[{"ad":"/scan","hz":[10,9.5],"yas":[4,5]}],"kayip":[{"ad":"/n","z":5}],"kayip_f":1,"d":0,"n":3}}"#;
 const OLCUM: &str = r#"{"zaman_ms":1800000000000,"cpu":{"model":"x","kullanim_yuzde":95.0,"sicaklik_c":90.0,"guc_w":null,"yuk_ortalamasi":[1,2,3],"acik_kalma_sn":5,"cekirdekler":[{"no":0,"fiziksel_no":0,"kullanim_yuzde":9.0,"frekans_mhz":800,"sicaklik_c":50.0}]},"bellek":{"toplam":100,"kullanilan":99,"kullanilabilir":1,"onbellek":1,"takas_toplam":9,"takas_kullanilan":8},"diskler":[],"gpular":[],"zorlanma":{"cpu_isi_kisma_ms":500},"ag":[],"fanlar":[]}"#;
 

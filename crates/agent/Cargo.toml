@@ -8,8 +8,8 @@ authors.workspace = true
 repository.workspace = true
 
 [dependencies]
-ortak = { path = "../ortak" }
-robotik = { path = "../robotik" }
+ortak = { path = "../common" }
+robotik = { path = "../robotics" }
 serde_json.workspace = true
 libc = "0.2"
 # Üst bar öğesi ve menüsü (StatusNotifierItem + dbusmenu). "ayatana": yazı etiketi. tokio kullanılmaz.

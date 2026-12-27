@@ -21,7 +21,7 @@ use std::sync::LazyLock;
 /// `ortak::ayar` bundan büyük dosyayı hiç okumaz.
 const EN_BUYUK_DOSYA: usize = 64 * 1024;
 /// Bilinen anahtarlar ve değer türleri buradan öğrenilir; `ortak::ayar` ile aynı dosya.
-const VARSAYILAN: &str = include_str!("../../../config/varsayilan.yaml");
+const VARSAYILAN: &str = include_str!("../../../config/default.yaml");
 /// Sınır aranırken bakılan en büyük sayı.
 const EN_BUYUK_SAYI: u64 = u32::MAX as u64;
 
@@ -120,7 +120,7 @@ enum Tur {
     Sayi,
     Metin,
     Liste,
-    /// Programın değil, `ros/baslat.sh` betiğinin okuduğu dağıtım adı.
+    /// Programın değil, `ros/start.sh` betiğinin okuduğu dağıtım adı.
     Dagitim,
 }
 
@@ -778,7 +778,7 @@ mod testler {
         }
     }
 
-    /// `config/varsayilan.yaml`'a yeni ayar eklenince burası onu da dener.
+    /// `config/default.yaml`'a yeni ayar eklenince burası onu da dener.
     #[test]
     fn butun_ayarlar_varsayilan_dosyada_degisir() {
         let v: Value = serde_yaml_ng::from_str(VARSAYILAN).unwrap();

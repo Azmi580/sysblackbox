@@ -27,7 +27,7 @@ A task manager for Ubuntu that records like a flight recorder and names the caus
 
 **[Install](#install) · [Features](#features) · [Screenshots](#screenshots) · [ROS](#ros) · [Privacy](#privacy) · [Türkçe](README.tr.md)**
 
-<img src="docs/ekran/en/tanitim.gif" alt="Overview, History, Processor, Robotics and Games pages in turn" width="860">
+<img src="docs/images/en/tour.gif" alt="Overview, History, Processor, Robotics and Games pages in turn" width="860">
 
 <sub>Values in the screenshots are demo data. Developed by **Azmi Öztaş**.</sub>
 
@@ -82,15 +82,15 @@ Pages for hardware you do not have stay hidden or say so.
 
 | History: go back to any moment | Every core on its own |
 |---|---|
-| ![History: go back to any moment](docs/ekran/en/gecmis.png) | ![Every core on its own](docs/ekran/en/islemci.png) |
+| ![History: go back to any moment](docs/images/en/history.png) | ![Every core on its own](docs/images/en/processor.png) |
 
 | ROS topics | FPS and stutters |
 |---|---|
-| ![ROS topics](docs/ekran/en/robotik.png) | ![FPS and stutters](docs/ekran/en/oyun.png) |
+| ![ROS topics](docs/images/en/robotics.png) | ![FPS and stutters](docs/images/en/games.png) |
 
 | Docker and Podman | Light theme |
 |---|---|
-| ![Docker and Podman](docs/ekran/en/konteyner.png) | ![Light theme](docs/ekran/en/acik-tema.png) |
+| ![Docker and Podman](docs/images/en/containers.png) | ![Light theme](docs/images/en/light-theme.png) |
 
 ## Install
 
@@ -164,7 +164,7 @@ wget -O /tmp/sysblackbox-ros.deb https://github.com/Azmi580/sysblackbox/releases
 ## Settings
 
 Put your own settings in `~/.config/sysblackbox/ayar.yaml`, then quit and reopen sysblackbox. Every option is
-explained, in Turkish, in [config/varsayilan.yaml](config/varsayilan.yaml). The most useful ones:
+explained, in Turkish, in [config/default.yaml](config/default.yaml). The most useful ones:
 
 ```yaml
 kara_kutu:                 # black box
@@ -192,7 +192,7 @@ bildirim:
 - **Delete it:** History page → **Delete history**. To stop recording, set `acik: false`.
 
 The window and the agent run as your normal user and never ask for root. Details, in Turkish:
-[docs/GUVENLIK.md](docs/GUVENLIK.md).
+[docs/security.md](docs/security.md).
 
 ## Build from source
 

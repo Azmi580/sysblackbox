@@ -839,8 +839,8 @@ mod testler {
             X-GNOME-Autostart-enabled=true\n";
         assert_eq!(uretilen.as_bytes(), beklenen.as_bytes());
 
-        // crates/ajan/src/otomatik.rs içindeki şablonla birebir eşleştiğini doğrula.
-        let otomatik_kaynak = include_str!("../../ajan/src/otomatik.rs");
+        // crates/agent/src/otomatik.rs içindeki şablonla birebir eşleştiğini doğrula.
+        let otomatik_kaynak = include_str!("../../agent/src/otomatik.rs");
         let fonk_basi = otomatik_kaynak
             .find("fn icerik(exec: &str) -> String")
             .expect("otomatik.rs içinde fn icerik bulunamadı");

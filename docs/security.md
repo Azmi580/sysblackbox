@@ -1,6 +1,6 @@
 # Güvenlik
 
-[Mimarinin](MIMARI.md) güvenlik kuralları. Bunlar hedeftir; her kural, ilgili parça yazılırken uygulanıp
+[Mimarinin](architecture.md) güvenlik kuralları. Bunlar hedeftir; her kural, ilgili parça yazılırken uygulanıp
 test edilecek. Kurala uymayan değişiklik birleştirilmez.
 
 ## Temel ilkeler

@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 
-const VARSAYILAN: &str = include_str!("../../../config/varsayilan.yaml");
+const VARSAYILAN: &str = include_str!("../../../config/default.yaml");
 const EN_BUYUK_DOSYA: u64 = 64 * 1024;
 /// ROS köprüsü aynı anda en çok bu kadar topic dinler.
 pub const EN_COK_ROS_TOPIC: usize = 8;
@@ -69,7 +69,7 @@ impl GpuSecimi {
     }
 }
 
-/// Alanların açıklaması `config/varsayilan.yaml` dosyasında.
+/// Alanların açıklaması `config/default.yaml` dosyasında.
 #[derive(Debug, Clone, PartialEq)]
 pub struct KaraKutuAyari {
     pub acik: bool,
@@ -91,7 +91,7 @@ pub struct KaraKutuAyari {
     pub ros_domain_id: Option<u32>,
 }
 
-/// Alanların açıklaması `config/varsayilan.yaml` dosyasında.
+/// Alanların açıklaması `config/default.yaml` dosyasında.
 #[derive(Debug, Clone, PartialEq)]
 pub struct TeshisAyari {
     pub pencere_sn: u64,
@@ -120,7 +120,7 @@ pub struct TeshisAyari {
     pub ros_beklenen_hz: BTreeMap<String, f64>,
 }
 
-/// Alanların açıklaması `config/varsayilan.yaml` dosyasında.
+/// Alanların açıklaması `config/default.yaml` dosyasında.
 #[derive(Debug, Clone, PartialEq)]
 pub struct BildirimAyari {
     pub acik: bool,
@@ -129,7 +129,7 @@ pub struct BildirimAyari {
     pub sessizlik_dk: u64,
 }
 
-/// Alanların açıklaması `config/varsayilan.yaml` dosyasında.
+/// Alanların açıklaması `config/default.yaml` dosyasında.
 #[derive(Debug, Clone, PartialEq)]
 pub struct YuzenGostergeAyari {
     pub yoklama_ms: u64,

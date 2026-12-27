@@ -33,7 +33,7 @@ use crate::renk::{durum_sinifi_uygula, Durum};
 use crate::teshis_durum::TeshisTamponu;
 use crate::veri::DemoKipi;
 
-/// Kenar çubuğundaki sayfa grupları (`docs/MIMARI.md` bölüm 28).
+/// Kenar çubuğundaki sayfa grupları (`docs/architecture.md` bölüm 28).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum SayfaGrubu {
     Genel,

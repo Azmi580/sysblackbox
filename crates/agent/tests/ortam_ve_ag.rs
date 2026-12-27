@@ -98,7 +98,7 @@ fn butun_kaynaklar() -> Vec<(PathBuf, String)> {
             kaynaklar(&g.path().join("src"), &mut liste);
         }
     }
-    assert!(liste.iter().any(|(y, _)| y.ends_with("pencere/src/main.rs")));
+    assert!(liste.iter().any(|(y, _)| y.ends_with("app/src/main.rs")));
     liste
 }
 

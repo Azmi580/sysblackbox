@@ -26,7 +26,7 @@ uyari_yaz() { # madde günlük
 adim "pencere --demo 12 sn açık kaldı" pencere-demo pencere pencere-demo 12 sysblackbox --demo
 uyari_yaz "pencere --demo" pencere-demo
 # Sayfa kimlikleri kaynaktan okunur; yeni sayfa eklenince burası değişmez.
-sayfalar=$(mkdir /tmp/s && tar -xf /kaynak.tar -C /tmp/s --no-same-permissions ./crates/pencere/src/sayfalar && grep -rhA1 'fn kimlik' /tmp/s |
+sayfalar=$(mkdir /tmp/s && tar -xf /kaynak.tar -C /tmp/s --no-same-permissions ./crates/app/src/sayfalar && grep -rhA1 'fn kimlik' /tmp/s |
     grep -oE '"[a-z_-]+"' | tr -d '"' | sort -u)
 [[ -n $sayfalar ]] || kaydet "sayfa listesi" KALDI "kaynakta bulunamadı"
 for s in $sayfalar; do
