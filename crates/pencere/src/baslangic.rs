@@ -14,11 +14,14 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use ortak::metin::{doldur, metin, Dil, Metin};
 
 const EN_BUYUK_DESKTOP: usize = 64 * 1024;
+pub const AJAN_BASLANGIC_DOSYASI: &str = "sysblackbox.desktop";
 static GECICI_SAYAC: AtomicU64 = AtomicU64::new(0);
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum BaslangicHatasi {
+    KlasorBulunamadi,
     GecersizAd,
+    GecersizAjanYolu,
     SembolikBaglanti(String),
     Okunamadi(String),
     KlasorOlusturulamadi(String),
@@ -29,7 +32,9 @@ pub enum BaslangicHatasi {
 impl BaslangicHatasi {
     pub fn mesaj(&self, m: &'static Metin) -> String {
         match self {
+            Self::KlasorBulunamadi => m.baslangic_hata_klasor_yok.to_owned(),
             Self::GecersizAd => m.baslangic_hata_gecersiz_ad.to_owned(),
+            Self::GecersizAjanYolu => m.baslangic_hata_ajan_yolu.to_owned(),
             Self::SembolikBaglanti(d) => doldur(m.baslangic_hata_sembolik, &[("dosya", d)]),
             Self::Okunamadi(d) => doldur(m.baslangic_hata_okunamadi, &[("dosya", d)]),
             Self::KlasorOlusturulamadi(h) => {
@@ -388,12 +393,19 @@ pub fn autostart_anahtarini_duzenle_bayt(icerik: &[u8], etkin: bool) -> Vec<u8> 
 
         if desktop_entry_icinde && !kirpilmis.starts_with(b"#") {
             if let Some(esit_pos) = govde.iter().position(|&b| b == b'=') {
-                if ascii_kirp(&govde[..esit_pos]) == b"X-GNOME-Autostart-enabled" {
+                let anahtar = ascii_kirp(&govde[..esit_pos]);
+                let deger = ascii_kirp(&govde[esit_pos + 1..]);
+                if anahtar == b"X-GNOME-Autostart-enabled" {
                     if !anahtar_yazildi {
                         sonuc.extend_from_slice(yeni_satir_govde);
                         sonuc.extend_from_slice(eol);
                         anahtar_yazildi = true;
                     }
+                    continue;
+                }
+                if etkin && anahtar == b"Hidden" && deger.eq_ignore_ascii_case(b"true") {
+                    sonuc.extend_from_slice(b"Hidden=false");
+                    sonuc.extend_from_slice(eol);
                     continue;
                 }
             }
@@ -513,6 +525,140 @@ fn benzersiz_gecici_dosya(klasor: &Path, dosya_adi: &str) -> std::io::Result<(Fi
         std::io::ErrorKind::AlreadyExists,
         "temp file collision",
     ))
+}
+
+/// Exec değeri iki kez çözülür: önce `.desktop` metni (`\\`), sonra tırnak içi; `%` ayrıca katlanır.
+fn exec_kacisla(yol: &str) -> Option<String> {
+    if yol.chars().any(char::is_control) {
+        return None;
+    }
+    let mut s = String::from("\"");
+    for c in yol.chars() {
+        match c {
+            '\\' => s.push_str(r"\\\\"),
+            '"' | '`' | '$' => {
+                s.push_str(r"\\");
+                s.push(c);
+            }
+            '%' => s.push_str("%%"),
+            _ => s.push(c),
+        }
+    }
+    s.push('"');
+    Some(s)
+}
+
+/// Yeni oluşturulan ajan `.desktop` dosyasının şablon içeriğini üretir.
+fn ajan_desktop_icerigi(exec: &str) -> String {
+    format!(
+        "[Desktop Entry]\nType=Application\nName=sysblackbox\n\
+         Comment=CPU ve sıcaklığı üst barda gösterir\nExec={exec} --gecikmeli\n\
+         Icon=utilities-system-monitor\nTerminal=false\nX-GNOME-Autostart-enabled=true\n"
+    )
+}
+
+/// Ajanın kullanıcı başlangıç kaydının etkin olup olmadığını okur.
+pub fn ajan_kaydi_durumu() -> bool {
+    let Some(klasor) = kullanici_autostart_klasoru() else {
+        return false;
+    };
+    ajan_kaydi_durumu_klasorde(&klasor)
+}
+
+/// Verilen autostart klasöründe ajan başlangıç kaydının etkinliğini denetler.
+pub fn ajan_kaydi_durumu_klasorde(kullanici_klasor: &Path) -> bool {
+    let dosya = kullanici_klasor.join(AJAN_BASLANGIC_DOSYASI);
+    let Some(icerik) = sinirli_bayt_oku(&dosya) else {
+        return false;
+    };
+    let (mut grupta, mut gizli, mut acik) = (false, false, true);
+    for satir in icerik.split(|&b| b == b'\n').map(ascii_kirp) {
+        if satir.starts_with(b"[") && satir.ends_with(b"]") {
+            grupta = satir == b"[Desktop Entry]";
+        } else if grupta && !satir.starts_with(b"#") {
+            if let Some(esit_pos) = satir.iter().position(|&b| b == b'=') {
+                let anahtar = ascii_kirp(&satir[..esit_pos]);
+                let deger = ascii_kirp(&satir[esit_pos + 1..]);
+                match anahtar {
+                    b"Hidden" => gizli |= deger.eq_ignore_ascii_case(b"true"),
+                    b"X-GNOME-Autostart-enabled" => {
+                        acik = !deger.eq_ignore_ascii_case(b"false");
+                    }
+                    _ => {}
+                }
+            }
+        }
+    }
+    acik && !gizli
+}
+
+/// Ajanın kullanıcı başlangıç kaydını etkinleştirir veya devre dışı bırakır.
+pub fn ajan_kaydini_ayarla(acik: bool, ajan_yolu: &Path) -> Result<(), BaslangicHatasi> {
+    let klasor = kullanici_autostart_klasoru().ok_or(BaslangicHatasi::KlasorBulunamadi)?;
+    ajan_kaydini_ayarla_klasorde(&klasor, acik, ajan_yolu)
+}
+
+/// Verilen autostart klasöründe ajan başlangıç kaydını atomik olarak ayarlar.
+pub fn ajan_kaydini_ayarla_klasorde(
+    kullanici_klasor: &Path,
+    acik: bool,
+    ajan_yolu: &Path,
+) -> Result<(), BaslangicHatasi> {
+    let hedef = kullanici_klasor.join(AJAN_BASLANGIC_DOSYASI);
+    match fs::symlink_metadata(&hedef) {
+        Ok(meta) if meta.file_type().is_symlink() => {
+            Err(BaslangicHatasi::SembolikBaglanti(
+                AJAN_BASLANGIC_DOSYASI.to_owned(),
+            ))
+        }
+        Ok(_) => {
+            let kayit = BaslangicKaydi {
+                dosya_adi: AJAN_BASLANGIC_DOSYASI.to_owned(),
+                kaynak_yol: hedef,
+                kaynak: Kaynak::Kullanici,
+                ad: String::new(),
+                aciklama: String::new(),
+                etkin: !acik,
+            };
+            durum_degistir(kullanici_klasor, &kayit, acik)?;
+            Ok(())
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            if !acik {
+                return Ok(());
+            }
+            let exec = ajan_yolu
+                .to_str()
+                .and_then(exec_kacisla)
+                .ok_or(BaslangicHatasi::GecersizAjanYolu)?;
+            let icerik = ajan_desktop_icerigi(&exec);
+
+            fs::create_dir_all(kullanici_klasor)
+                .map_err(|err| BaslangicHatasi::KlasorOlusturulamadi(err.to_string()))?;
+
+            let (mut gecici_dosya, gecici_yol) =
+                benzersiz_gecici_dosya(kullanici_klasor, AJAN_BASLANGIC_DOSYASI)
+                    .map_err(|err| BaslangicHatasi::GeciciDosya(err.to_string()))?;
+
+            let yazma_sonucu = (|| -> std::io::Result<()> {
+                gecici_dosya.write_all(icerik.as_bytes())?;
+                gecici_dosya.sync_all()?;
+                gecici_dosya.set_permissions(fs::Permissions::from_mode(0o644))?;
+                drop(gecici_dosya);
+                fs::rename(&gecici_yol, &hedef)?;
+                Ok(())
+            })();
+
+            if let Err(err) = yazma_sonucu {
+                let _ = fs::remove_file(&gecici_yol);
+                return Err(BaslangicHatasi::Yazilamadi(err.to_string()));
+            }
+            Ok(())
+        }
+        Err(_) => Err(BaslangicHatasi::Okunamadi(
+            AJAN_BASLANGIC_DOSYASI.to_owned(),
+        )),
+    }
 }
 
 /// `--demo` modu için gerçek sisteme dokunmayan örnek başlangıç kayıtları.
@@ -677,5 +823,263 @@ mod testler {
         assert!(durum_degistir(&kullanici, &bag_kayit, false).is_err());
 
         let _ = fs::remove_dir_all(&kok);
+    }
+
+    #[test]
+    fn ajan_desktop_icerigi_ajan_sablonuyla_bayt_bayt_ayni() {
+        let exec = exec_kacisla("/opt/bir yer/sysblackbox-ajan").unwrap();
+        let uretilen = ajan_desktop_icerigi(&exec);
+        let beklenen = "[Desktop Entry]\n\
+            Type=Application\n\
+            Name=sysblackbox\n\
+            Comment=CPU ve sıcaklığı üst barda gösterir\n\
+            Exec=\"/opt/bir yer/sysblackbox-ajan\" --gecikmeli\n\
+            Icon=utilities-system-monitor\n\
+            Terminal=false\n\
+            X-GNOME-Autostart-enabled=true\n";
+        assert_eq!(uretilen.as_bytes(), beklenen.as_bytes());
+
+        // crates/ajan/src/otomatik.rs içindeki şablonla birebir eşleştiğini doğrula.
+        let otomatik_kaynak = include_str!("../../ajan/src/otomatik.rs");
+        let fonk_basi = otomatik_kaynak
+            .find("fn icerik(exec: &str) -> String")
+            .expect("otomatik.rs içinde fn icerik bulunamadı");
+        let govde = &otomatik_kaynak[fonk_basi..];
+        let sablon_basi = govde.find("\"[Desktop Entry]").unwrap() + 1;
+        let sablon_sonu = govde[sablon_basi..].find("\"\n").unwrap() + sablon_basi;
+        let ham_sablon = &govde[sablon_basi..sablon_sonu];
+        // Rust satır devamı (`\\\n` + baştaki boşluklar) ve `\n` kaçışını çöz.
+        let mut cozulmus = String::new();
+        let mut it = ham_sablon.chars().peekable();
+        while let Some(c) = it.next() {
+            if c == '\\' {
+                match it.next() {
+                    Some('n') => cozulmus.push('\n'),
+                    Some('\n') => {
+                        while matches!(it.peek(), Some(' ' | '\t')) {
+                            it.next();
+                        }
+                    }
+                    Some(diger) => cozulmus.push(diger),
+                    None => break,
+                }
+            } else {
+                cozulmus.push(c);
+            }
+        }
+        let ajan_uretilen = cozulmus.replace("{exec}", &exec);
+        assert_eq!(uretilen.as_bytes(), ajan_uretilen.as_bytes());
+    }
+
+    #[test]
+    fn exec_kacisla_ozel_karakter_bosluk_turkce_ve_kontrol() {
+        assert_eq!(
+            exec_kacisla(r#"/a%b/$x`"\"#).as_deref(),
+            Some(r#""/a%%b/\\$x\\`\\"\\\\""#)
+        );
+        assert_eq!(
+            exec_kacisla("/opt/bir yer/sysblackbox-ajan").as_deref(),
+            Some("\"/opt/bir yer/sysblackbox-ajan\"")
+        );
+        assert_eq!(
+            exec_kacisla("/ev/özgür/çalışma/ajan").as_deref(),
+            Some("\"/ev/özgür/çalışma/ajan\"")
+        );
+        assert!(exec_kacisla("/a\nExec=kotu").is_none());
+        assert!(exec_kacisla("/a\0b").is_none());
+        assert!(exec_kacisla("/a\rb").is_none());
+
+        let kok = gecici_klasor("gecersiz-yol");
+        let klasor = kok.join("autostart");
+        assert_eq!(
+            ajan_kaydini_ayarla_klasorde(&klasor, true, Path::new("/a\nExec=kotu")),
+            Err(BaslangicHatasi::GecersizAjanYolu)
+        );
+        assert_eq!(
+            ajan_kaydini_ayarla_klasorde(&klasor, true, Path::new("/a\0b")),
+            Err(BaslangicHatasi::GecersizAjanYolu)
+        );
+        assert!(!klasor.exists());
+        let _ = fs::remove_dir_all(&kok);
+    }
+
+    #[test]
+    fn hidden_true_yalniz_acarken_ve_desktop_entry_grubunda_duzeltilir() {
+        let ham = b"[Desktop Entry]\nName=Ornek\nHidden=true\nX-GNOME-Autostart-enabled=false\n[Desktop Action Ek]\nHidden=true\n";
+        let acik = autostart_anahtarini_duzenle_bayt(ham, true);
+        assert_eq!(
+            acik,
+            b"[Desktop Entry]\nName=Ornek\nHidden=false\nX-GNOME-Autostart-enabled=true\n[Desktop Action Ek]\nHidden=true\n"
+        );
+
+        let bosluklu_crlf =
+            b"[Desktop Entry]\r\n#Hidden=true\r\nHidden = True\r\nX-GNOME-Autostart-enabled=false\r\n";
+        let acik_crlf = autostart_anahtarini_duzenle_bayt(bosluklu_crlf, true);
+        assert_eq!(
+            acik_crlf,
+            b"[Desktop Entry]\r\n#Hidden=true\r\nHidden=false\r\nX-GNOME-Autostart-enabled=true\r\n"
+        );
+
+        // Kapatırken Hidden=true satırına dokunulmaz.
+        let kapali = autostart_anahtarini_duzenle_bayt(ham, false);
+        assert_eq!(kapali, ham);
+    }
+
+    #[test]
+    fn ajan_kaydi_durumu_klasorde_kurallari() {
+        let kok = gecici_klasor("durum-oku");
+        let dosya = kok.join(AJAN_BASLANGIC_DOSYASI);
+
+        // Dosya yok -> false
+        assert!(!ajan_kaydi_durumu_klasorde(&kok));
+
+        // Başka grupta enabled=false ve Hidden=true -> true
+        fs::write(
+            &dosya,
+            "[Desktop Entry]\nName=sysblackbox\n[Desktop Action b]\nX-GNOME-Autostart-enabled=false\nHidden=true\n",
+        )
+        .unwrap();
+        assert!(ajan_kaydi_durumu_klasorde(&kok));
+
+        // CRLF + boşluklu X-GNOME-Autostart-enabled = False -> false
+        fs::write(&dosya, "[Desktop Entry]\r\n X-GNOME-Autostart-enabled = False \r\n").unwrap();
+        assert!(!ajan_kaydi_durumu_klasorde(&kok));
+
+        // Yorum satırındaki #Hidden=true yok sayılır -> true
+        fs::write(&dosya, "[Desktop Entry]\n#Hidden=true\n").unwrap();
+        assert!(ajan_kaydi_durumu_klasorde(&kok));
+
+        // Hidden=true + enabled=true -> false
+        fs::write(
+            &dosya,
+            "[Desktop Entry]\nHidden=true\nX-GNOME-Autostart-enabled=true\n",
+        )
+        .unwrap();
+        assert!(!ajan_kaydi_durumu_klasorde(&kok));
+
+        let _ = fs::remove_dir_all(&kok);
+    }
+
+    #[test]
+    fn ajan_kaydini_ayarla_yokken_kapatma_ve_acma() {
+        let kok = gecici_klasor("yokken-ayarla");
+        let klasor = kok.join("autostart");
+        let ajan = Path::new("/opt/bir yer/sysblackbox-ajan");
+
+        // Dosya yok + acik=false -> klasör bile oluşmaz
+        ajan_kaydini_ayarla_klasorde(&klasor, false, ajan).unwrap();
+        assert!(!klasor.exists());
+        assert!(!ajan_kaydi_durumu_klasorde(&klasor));
+
+        // Dosya yok + acik=true -> dosya oluşur, izin 0o644, geçici .tmp kalmaz, içerik birebir
+        ajan_kaydini_ayarla_klasorde(&klasor, true, ajan).unwrap();
+        let hedef = klasor.join(AJAN_BASLANGIC_DOSYASI);
+        assert!(hedef.exists());
+        assert_eq!(
+            fs::metadata(&hedef).unwrap().permissions().mode() & 0o777,
+            0o644
+        );
+        let girdiler: Vec<_> = fs::read_dir(&klasor).unwrap().flatten().collect();
+        assert_eq!(girdiler.len(), 1);
+        assert_eq!(girdiler[0].file_name(), AJAN_BASLANGIC_DOSYASI);
+
+        let beklenen = ajan_desktop_icerigi(&exec_kacisla(ajan.to_str().unwrap()).unwrap());
+        assert_eq!(fs::read(&hedef).unwrap(), beklenen.as_bytes());
+        assert!(ajan_kaydi_durumu_klasorde(&klasor));
+
+        let _ = fs::remove_dir_all(&kok);
+    }
+
+    #[test]
+    fn ajan_kaydini_ayarla_varolan_dosyayi_ve_izinleri_korur() {
+        let kok = gecici_klasor("varolan-ayarla");
+        let hedef = kok.join(AJAN_BASLANGIC_DOSYASI);
+        let baslangic = "# Kullanici notu\n\
+            [Desktop Entry]\n\
+            Type=Application\n\
+            Name=sysblackbox\n\
+            Exec=/opt/eski/sysblackbox-ajan\n\
+            X-Benim-Alanim=42\n\
+            Hidden=true\n\
+            X-GNOME-Autostart-enabled=false\n";
+        fs::write(&hedef, baslangic).unwrap();
+        fs::set_permissions(&hedef, fs::Permissions::from_mode(0o600)).unwrap();
+        assert!(!ajan_kaydi_durumu_klasorde(&kok));
+
+        ajan_kaydini_ayarla_klasorde(&kok, true, Path::new("/opt/yeni/ajan")).unwrap();
+        assert!(ajan_kaydi_durumu_klasorde(&kok));
+        let guncel = fs::read_to_string(&hedef).unwrap();
+        assert!(guncel.contains("# Kullanici notu\n"));
+        assert!(guncel.contains("X-Benim-Alanim=42\n"));
+        assert!(guncel.contains("Hidden=false\n"));
+        assert!(guncel.contains("X-GNOME-Autostart-enabled=true\n"));
+        assert_eq!(
+            fs::metadata(&hedef).unwrap().permissions().mode() & 0o777,
+            0o600
+        );
+
+        ajan_kaydini_ayarla_klasorde(&kok, false, Path::new("/opt/yeni/ajan")).unwrap();
+        assert!(!ajan_kaydi_durumu_klasorde(&kok));
+        let kapali = fs::read_to_string(&hedef).unwrap();
+        assert!(kapali.contains("# Kullanici notu\n"));
+        assert!(kapali.contains("X-Benim-Alanim=42\n"));
+        assert!(kapali.contains("X-GNOME-Autostart-enabled=false\n"));
+        assert_eq!(
+            fs::metadata(&hedef).unwrap().permissions().mode() & 0o777,
+            0o600
+        );
+
+        let _ = fs::remove_dir_all(&kok);
+    }
+
+    #[test]
+    fn ajan_kaydini_ayarla_sembolik_ve_kopuk_baga_dokunmaz() {
+        let kok = gecici_klasor("sembolik-bag");
+        let gercek = kok.join("gercek.desktop");
+        let bag = kok.join(AJAN_BASLANGIC_DOSYASI);
+        let ilk_icerik = b"[Desktop Entry]\nName=Gercek\n";
+        fs::write(&gercek, ilk_icerik).unwrap();
+        symlink(&gercek, &bag).unwrap();
+
+        assert_eq!(
+            ajan_kaydini_ayarla_klasorde(&kok, true, Path::new("/opt/ajan")),
+            Err(BaslangicHatasi::SembolikBaglanti(
+                AJAN_BASLANGIC_DOSYASI.to_owned()
+            ))
+        );
+        assert_eq!(
+            ajan_kaydini_ayarla_klasorde(&kok, false, Path::new("/opt/ajan")),
+            Err(BaslangicHatasi::SembolikBaglanti(
+                AJAN_BASLANGIC_DOSYASI.to_owned()
+            ))
+        );
+        assert_eq!(fs::read(&gercek).unwrap(), ilk_icerik);
+
+        // Hedefi sil -> kopuk sembolik bağ
+        fs::remove_file(&gercek).unwrap();
+        assert_eq!(
+            ajan_kaydini_ayarla_klasorde(&kok, true, Path::new("/opt/ajan")),
+            Err(BaslangicHatasi::SembolikBaglanti(
+                AJAN_BASLANGIC_DOSYASI.to_owned()
+            ))
+        );
+        assert!(fs::symlink_metadata(&bag).unwrap().file_type().is_symlink());
+
+        let _ = fs::remove_dir_all(&kok);
+    }
+
+    #[test]
+    fn yeni_hata_varyantlari_metinlerle_eslesir() {
+        for dil in [Dil::Tr, Dil::En] {
+            let m = metin(dil);
+            assert_eq!(
+                BaslangicHatasi::KlasorBulunamadi.mesaj(m),
+                m.baslangic_hata_klasor_yok
+            );
+            assert_eq!(
+                BaslangicHatasi::GecersizAjanYolu.mesaj(m),
+                m.baslangic_hata_ajan_yolu
+            );
+        }
     }
 }
