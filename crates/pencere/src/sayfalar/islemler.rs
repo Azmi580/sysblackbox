@@ -115,52 +115,61 @@ impl IslemSatir {
     fn guncelle(&self, p: &PencereIslem, dil: Dil) {
         let b = &p.bilgi;
         let m = metin(dil);
-        self.set_pid(b.pid);
-        self.set_baslangic_zamani(b.baslangic_zamani);
-        self.set_uid(b.uid);
-        self.set_uygulama_mi(b.uygulama_mi);
-        self.set_comm(b.comm.clone());
-        self.set_ad(b.ad.clone());
-        self.set_simge(
+        // Üretilen `set_*` değer aynı kalsa da bildirim yollar; yüzlerce satırda çoğu değer değişmez.
+        macro_rules! yaz {
+            ($al:ident, $ayarla:ident, $deger:expr $(,)?) => {{
+                let yeni = $deger;
+                if self.$al() != yeni {
+                    self.$ayarla(yeni);
+                }
+            }};
+        }
+        yaz!(pid, set_pid, b.pid);
+        yaz!(baslangic_zamani, set_baslangic_zamani, b.baslangic_zamani);
+        yaz!(uid, set_uid, b.uid);
+        yaz!(uygulama_mi, set_uygulama_mi, b.uygulama_mi);
+        yaz!(comm, set_comm, b.comm.clone());
+        yaz!(ad, set_ad, b.ad.clone());
+        yaz!(simge, set_simge,
             b.simge
                 .clone()
                 .unwrap_or_else(|| "application-x-executable-symbolic".to_owned()),
         );
-        self.set_grup_yazi(if b.uygulama_mi {
+        yaz!(grup_yazi, set_grup_yazi, if b.uygulama_mi {
             m.islem_grup_uygulama.to_owned()
         } else {
             m.islem_grup_arka_plan.to_owned()
         });
-        self.set_kullanici(b.kullanici.clone());
-        self.set_pid_yazi(b.pid.to_string());
+        yaz!(kullanici, set_kullanici, b.kullanici.clone());
+        yaz!(pid_yazi, set_pid_yazi, b.pid.to_string());
         let cpu = temiz_yuzde(b.cpu_yuzde);
-        self.set_cpu_yuzde(cpu);
-        self.set_cpu_yazi(yuzde_ondalik(cpu, dil));
-        self.set_ram_bayt(b.ram_bayt);
-        self.set_ram_yazi(bayt(b.ram_bayt, dil));
-        self.set_disk_okuma(
+        yaz!(cpu_yuzde, set_cpu_yuzde, cpu);
+        yaz!(cpu_yazi, set_cpu_yazi, yuzde_ondalik(cpu, dil));
+        yaz!(ram_bayt, set_ram_bayt, b.ram_bayt);
+        yaz!(ram_yazi, set_ram_yazi, bayt(b.ram_bayt, dil));
+        yaz!(disk_okuma, set_disk_okuma,
             b.disk_okuma_bayt_sn
                 .map(|v| v.min(i64::MAX as u64) as i64)
                 .unwrap_or(-1),
         );
-        self.set_disk_okuma_yazi(
+        yaz!(disk_okuma_yazi, set_disk_okuma_yazi,
             b.disk_okuma_bayt_sn
                 .map(|v| hiz(v, dil))
                 .unwrap_or_else(|| "—".to_owned()),
         );
-        self.set_disk_yazma(
+        yaz!(disk_yazma, set_disk_yazma,
             b.disk_yazma_bayt_sn
                 .map(|v| v.min(i64::MAX as u64) as i64)
                 .unwrap_or(-1),
         );
-        self.set_disk_yazma_yazi(
+        yaz!(disk_yazma_yazi, set_disk_yazma_yazi,
             b.disk_yazma_bayt_sn
                 .map(|v| hiz(v, dil))
                 .unwrap_or_else(|| "—".to_owned()),
         );
         let temiz_bekleme = p.bekleme_ms_sn.filter(|v| v.is_finite() && *v >= 0.0);
-        self.set_bekleme_ms_sn(temiz_bekleme.unwrap_or(BEKLEME_YOK));
-        self.set_bekleme_yazi(
+        yaz!(bekleme_ms_sn, set_bekleme_ms_sn, temiz_bekleme.unwrap_or(BEKLEME_YOK));
+        yaz!(bekleme_yazi, set_bekleme_yazi,
             temiz_bekleme
                 .map(|v| bekleme_ms_sn(v, dil))
                 .unwrap_or_else(|| "–".to_owned()),
