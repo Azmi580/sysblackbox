@@ -6,6 +6,9 @@ members = ["crates/ortak", "crates/ajan", "crates/kaynaklar", "crates/oyun", "cr
 version = "0.1.0"
 edition = "2021"
 rust-version = "1.85"
+license = "GPL-3.0-or-later"
+authors = ["Azmi Öztaş"]
+repository = "https://github.com/Azmi580/sysblackbox"
 
 [workspace.dependencies]
 serde = { version = "1", features = ["derive"] }
