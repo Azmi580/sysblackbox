@@ -26,7 +26,7 @@ Kararların nedeni [MIMARI.md](MIMARI.md), kurallar [GUVENLIK.md](GUVENLIK.md) i
 
 1. **0.2:** Robotik sayfası, dört ROS sürümüyle deneme, kara kutuya ROS kaydı
 2. **0.3:** FPS sayfası, oyun raporu, yüzen gösterge, pil dedektifi, isteğe bağlı bildirimler
-3. **0.4:** watt servisi (kodu paralel yazılır; kurulumu root istediğinden gerçek denemesi proje sahibine kalır)
+3. **0.4:** PPA (watt servisi iptal edildi)
 4. 20.04 için pencere araştırması
 
 Her sürüm bir öncekinin denetimi bitince başlar. Gerçek oyun, robot veya donanım isteyen denemeler "denenmedi" kalır.

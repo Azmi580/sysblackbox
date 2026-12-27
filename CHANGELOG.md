@@ -16,5 +16,4 @@ First public version, in preparation.
 - Robotics page and optional ROS recording (`sysblackbox-ros`)
 - FPS chart and session report with MangoHud (experimental)
 - Floating mini indicator
-- Optional processor power reading (`sysblackbox-watt`)
 - Turkish and English, light and dark themes, five chart palettes

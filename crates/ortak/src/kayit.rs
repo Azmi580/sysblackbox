@@ -109,7 +109,7 @@ pub struct Kayit {
     pub cpu: Option<Deger>,
     #[serde(rename = "cpu_c", skip_serializing_if = "Option::is_none")]
     pub cpu_sicaklik_c: Option<Deger>,
-    /// Yalnız watt servisi kuruluysa dolu.
+    /// Şimdilik hep boş: sayaç yalnız root'a açık.
     #[serde(rename = "cpu_w", skip_serializing_if = "Option::is_none")]
     pub cpu_guc_w: Option<Deger>,
     /// Bu süre içinde ısı yüzünden kısılan toplam süre.

@@ -18,7 +18,6 @@ Most useful to know about:
 
 - Anything that lets another local user read the history or measurements
 - Ways to make the app terminate a process the user did not choose
-- Problems in `sysblackbox-watt`, the only part with an extra privilege
 - Personal data appearing in the system report or the history
 
 The security rules the code must follow are in [docs/GUVENLIK.md](docs/GUVENLIK.md) (Turkish).

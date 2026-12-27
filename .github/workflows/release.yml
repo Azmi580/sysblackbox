@@ -96,7 +96,6 @@ jobs:
           cp "sysblackbox_${v}_amd64.deb" sysblackbox.deb
           cp "sysblackbox_${v}_ubuntu20.04_amd64.deb" sysblackbox-ubuntu20.04.deb
           cp "sysblackbox-ros_${v}_all.deb" sysblackbox-ros.deb
-          cp "sysblackbox-watt_${v}_amd64.deb" sysblackbox-watt.deb
           sha256sum *.deb > SHA256SUMS
           gh release create "$GITHUB_REF_NAME" *.deb SHA256SUMS \
             --title "sysblackbox $v" --generate-notes --verify-tag

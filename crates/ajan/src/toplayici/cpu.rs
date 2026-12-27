@@ -2,7 +2,6 @@ use super::{metin, sayi, sicaklik};
 use ortak::olcum::{Cekirdek, Cpu};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use watt_servisi::Istemci;
 
 const HWMON: &str = "/sys/class/hwmon";
 /// Çok yuvalı makinede çekirdek numaraları çakışmasın diye yuva başına eklenen pay.
@@ -20,8 +19,6 @@ pub struct CpuOkuyucu {
     yerlesim: HashMap<u32, (u32, u32)>,
     algilayici: Algilayici,
     onceki: HashMap<Option<u32>, Sayac>,
-    /// İsteğe bağlı servis. Kurulu değilse dakikada bir bağlanmayı dener.
-    guc: Istemci,
 }
 
 impl CpuOkuyucu {
@@ -31,7 +28,6 @@ impl CpuOkuyucu {
             yerlesim: HashMap::new(),
             algilayici: Algilayici::bul(Path::new(HWMON)),
             onceki: stat_ayristir(&metin("/proc/stat").unwrap_or_default()).into_iter().collect(),
-            guc: Istemci::yeni(),
         }
     }
 
@@ -41,7 +37,8 @@ impl CpuOkuyucu {
             model: self.model.clone(),
             yuk_ortalamasi: yuk_ayristir(&metin("/proc/loadavg").unwrap_or_default()),
             acik_kalma_sn: metin("/proc/uptime").and_then(|m| m.split('.').next()?.parse().ok()).unwrap_or(0),
-            guc_w: self.guc.oku().map(f32::from),
+            // Sayaç yalnız root'a açık (CVE-2020-8694); ajan yetki istemez.
+            guc_w: None,
             ..Cpu::default()
         };
         let (paket, cekirdek_c) = self.algilayici.oku();
@@ -237,22 +234,6 @@ mod testler {
         let g = GeciciKlasor::yeni();
         hwmon(g.yol(), 2, "k10temp", &[("Tctl", "90000"), ("Tdie", "63000"), ("Tccd1", "50000")]);
         assert_eq!(Algilayici::bul(g.yol()).oku().0, Some(63.0));
-    }
-
-    #[test]
-    fn watt_servisten_gelir_servis_yoksa_bos() {
-        use std::io::Write;
-        let g = GeciciKlasor::yeni();
-        let yol = g.yol().join("watt.sock");
-        let mut o = CpuOkuyucu { guc: Istemci::adresle(&yol), ..CpuOkuyucu::yeni() };
-        assert_eq!(o.oku().guc_w, None);
-
-        let servis = std::os::unix::net::UnixListener::bind(&yol).unwrap();
-        o.guc = Istemci::adresle(&yol);
-        // Bağlandı, servis henüz değer yollamadı.
-        assert_eq!(o.oku().guc_w, None);
-        servis.accept().unwrap().0.write_all(b"42\n").unwrap();
-        assert_eq!(o.oku().guc_w, Some(42.0));
     }
 
     #[test]

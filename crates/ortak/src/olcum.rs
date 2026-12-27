@@ -18,7 +18,7 @@ pub struct Cpu {
     pub model: String,
     pub kullanim_yuzde: f32,
     pub sicaklik_c: Option<f32>,
-    /// Yalnız watt servisi kuruluysa dolu.
+    /// Şimdilik hep boş: sayaç yalnız root'a açık.
     pub guc_w: Option<f32>,
     pub yuk_ortalamasi: [f32; 3],
     pub acik_kalma_sn: u64,
