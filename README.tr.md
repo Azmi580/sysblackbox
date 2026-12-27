@@ -2,65 +2,134 @@
 
 [English](README.md)
 
-Ubuntu 22.04 için, bilgisayarının yalnız ne kadar meşgul olduğunu değil **neden** yavaşladığını söylemeyi
-amaçlayan bir sistem izleyici.
+**Ubuntu için, bilgisayarının neden yavaşladığını söyleyen görev yöneticisi.**
 
-Çoğu izleyici sayıları gösterir, sonucu çıkarmayı sana bırakır. sysblackbox bilgisayarın kısa geçmişini tutmak,
-bir şey yavaşladığında bu geçmişe bakmak ve nedeni, dayandığı ölçümlerle birlikte açık bir dille söylemek için
-geliştiriliyor.
+Bilgisayarının kısa geçmişini tutar, yavaşlığın nedenini açık bir dille söyler ve dayandığı ölçümleri gösterir.
+Kanıt yetmiyorsa tahmin yürütmez, bunu yazar.
 
-> **Durum:** geliştirmenin başında, henüz yayınlanmış sürüm yok. Canlı izleme bugün çalışıyor. Geçmiş kaydı ve
-> "Neden yavaşladı?" açıklaması hâlâ yazılıyor; ayrıntı aşağıdaki tabloda.
+![Yavaşlığın nedenini söyleyen Özet sayfası](docs/ekran/ozet-sorun.png)
 
-<!-- Ekran görüntüsü yeri: docs/images/window.png buraya eklenecek. -->
-*Ekran görüntüsü yakında.*
+> **Durum:** geliştirmenin başında, henüz yayınlanmış sürüm yok. Neyin denenmediği
+> [Bilinen sınırlar](#bilinen-sınırlar) bölümünde.
 
 ## Özellikler
 
-| Özellik | Durum |
-|---|---|
-| Üst bar: işlemci ve NVIDIA ekran kartı kullanımı, sıcaklığı | Var |
-| İşlemci: toplam ve çekirdek başına kullanım, saat hızı, sıcaklık | Var |
-| Bellek ve takas alanı | Var |
-| Diskler: okuma/yazma hızı, meşguliyet, bölümler | Var |
-| NVIDIA ekran kartı: kullanım, VRAM, sıcaklık, güç, saat hızları, kısıtlama nedenleri, işlemler | Var |
-| İşlemler: arama, sıralama, kendi işlemlerini sonlandırma veya zorla kapatma | Var |
-| Başlangıç uygulamaları: açma ve kapatma | Var |
-| Açık/koyu tema, grafik paletleri (biri renk körü dostu), Türkçe ve İngilizce pencere | Var |
-| Kara kutu: 24 saatlik ayrıntılı, 30 günlük özet geçmiş | Yazılıyor |
-| "Neden yavaşladı?": kanıtıyla birlikte teşhis | Yazılıyor |
-| Konteynerler (Docker, Podman), yalnız izleme | Planlandı |
-| Disk sağlığı ve pil yıpranması | Planlandı |
-| ROS 2 node ve topic'leri, ayrı paket olarak | Planlandı |
-| MangoHud ile oyun FPS grafiği | Planlandı |
-| Intel ve AMD ekran kartları | Planlandı |
+**Nedeni bul**
+- **Neden yavaşladı?** Aşırı ısınmayı, bellek yetersizliğini, disk beklemesini, dolan işlemciyi (ve onu dolduran
+  programı) ve ekran kartının sınırlarını fark eder.
+- **Kara kutu:** 24 saatlik ayrıntılı, 30 günlük özet geçmiş. İstediğin ana dön; o sırada ne olduğunu ve en çok
+  hangi programların çalıştığını gör.
+- **Karşılaştırma:** iki zaman aralığını yan yana koyar. "Dün hızlıydı, bugün yavaş."
+- **Bildirim:** uzun süren sorunları haber verir, varsayılan kapalı.
 
-Donanımının veya sürücünün bildirmediği değerler gösterilmez.
+**Her şeyi gör**
+- İşlemci (her çekirdek), bellek, disk, ağ, pil, fan
+- NVIDIA ekran kartı: kullanım, VRAM, sıcaklık, güç, saat hızları, kısıtlama nedenleri, işlemler
+- Disk sağlığı (SATA disklerde bozuk sektör) ve pil yıpranması
+- Docker ve Podman konteynerleri, yalnız izleme
+- Üst barda kullanım ve sıcaklık
+
+**Müdahale et**
+- İşlemleri ara, sırala, sonlandır; her birinin işlemciyi ne kadar beklediğini gör
+- Başlangıç uygulamalarını aç, kapat
+- Oyun modu: geçici performans güç profili
+- Kopyalanabilir sistem raporu; kullanıcı adı, bilgisayar adı, seri numarası ve ağ adresi içermez
+
+**ROS** (isteğe bağlı paket): node'lar, topic hızı, sapma ve mesaj yaşı. Bkz. [ROS](#ros).
+
+**Yazılıyor:** MangoHud ile FPS grafiği ve oturum sonu raporu sunan oyun sayfası.
+
+Türkçe ve İngilizce, açık ve koyu tema, biri renk körü dostu birkaç grafik paleti. Sende olmayan donanımın sayfası
+gizlenir ya da olmadığını yazar.
+
+| Geçmiş | İşlemci | Robotik |
+|---|---|---|
+| ![Geçmiş sayfası](docs/ekran/gecmis.png) | ![İşlemci sayfası](docs/ekran/islemci.png) | ![Robotik sayfası](docs/ekran/robotik.png) |
 
 ## Kurulum
 
-Henüz yayınlanmış paket yok. Yayınlandığında [sürümler sayfasından](https://github.com/Azmi580/sysblackbox/releases)
-indirip şunu çalıştır:
+> Henüz yayınlanmış sürüm yok. Bu adımlar ilk sürüm [Releases](https://github.com/Azmi580/sysblackbox/releases)
+> sayfasına konunca geçerli olur. O zamana kadar [kaynaktan derle](#kaynaktan-derleme).
 
-```sh
-sudo apt install ./sysblackbox_0.1.0_amd64.deb
-```
+Ubuntu sürümüne uygun paketi indir, indirdiğin klasörde tek komut çalıştır:
 
-Sonra uygulama menüsünden **sysblackbox**'ı aç. Bu, üst bar simgesini ekleyen ajanı da başlatır.
+| Ubuntu | Komut |
+|---|---|
+| 22.04, 24.04, 26.04 | `sudo apt install ./sysblackbox_0.1.0_amd64.deb` |
+| 20.04 | `sudo apt install ./sysblackbox_0.1.0_ubuntu20.04_amd64.deb` |
 
-- **Oturum açılınca başlama** varsayılan olarak kapalıdır. Üst bar simgesinin menüsündeki
-  *Oturum açılınca başlat* seçeneğiyle açabilirsin.
-- Üst bar simgesi, Ubuntu'da hazır gelen AppIndicator eklentisini kullanır.
-- NVIDIA sürücüsü zorunlu değildir. Yoksa ekran kartı bilgisi gösterilmez.
-- Ayarların açıklaması: `/usr/share/doc/sysblackbox/examples/varsayilan.yaml`.
+20.04 paketinde **pencere yoktur**, çünkü Ubuntu 20.04'te GTK 4 bulunmuyor. Üst barda kullanım ve sıcaklığı, menüsünde
+anlık değerleri gösterir.
 
-Kaldırmak için önce aynı menüden oturum açılınca başlamayı kapatıp *Çıkış*'ı seç, sonra şunu çalıştır:
+Uygulama menüsünden **sysblackbox**'ı aç. Varsayılan olarak oturumla başlamaz; istersen üst bar simgesinin menüsünden
+**Oturum açılınca başlat**'ı işaretle.
+
+<details>
+<summary>Kaldırma</summary>
+
+Üst bar menüsünden **Oturum açılınca başlat**'ı kapatıp **Çıkış**'ı seç, sonra:
 
 ```sh
 sudo apt remove sysblackbox
+rm -r ~/.local/state/sysblackbox ~/.config/sysblackbox   # isteğe bağlı: geçmiş kaydı ve ayarlar
+```
+</details>
+
+### İsteğe bağlı paketler
+
+| Paket | Ne ekler | Ne ister |
+|---|---|---|
+| `sysblackbox-ros` | Robotik sayfası ve ROS kaydı | Kurulu bir ROS |
+| `sysblackbox-watt` | İşlemcinin watt cinsinden gücü | Ubuntu 22.04 veya üstü, bir sistem servisi |
+
+Aynı şekilde kurulur: `sudo apt install ./sysblackbox-ros_0.1.0_all.deb`.
+
+**`sysblackbox-watt` kurmadan önce:** Linux, işlemcinin güç sayacını yalnız root'a okutur. Servis geçici bir
+kullanıcıyla ve tek yetkiyle çalışır: `CAP_DAC_READ_SEARCH`. Bu yetki, izinlerine bakmadan dosya okuyabilir. Servis
+yalıtılmıştır, ağa çıkamaz ve dışarıdan girdi almaz. Yuvarlanmış watt değerini bilgisayardaki her kullanıcı ve program
+görebilir; güvenmediğin kişilerle paylaştığın bilgisayara kurma.
+
+## ROS
+
+| | Noetic | Humble | Jazzy | Lyrical |
+|---|---|---|---|---|
+| Köprünün konteynerde canlı denemesi | geçti | geçti | geçti | geçti |
+| Aynı deneme, kurulu paketle | geçti | geçti | denenmedi | denenmedi |
+
+- Yalnız izler: yayın yapmaz, servis çağırmaz, parametre değiştirmez.
+- Bir topic'i ölçmek için ona abone olur. Hangileri olduğunu sen seçersin, en çok 8.
+- Ubuntu 20.04'te pencere olmadığından ROS verisi kaydedilebilir ama görüntülenemez.
+
+## Ayarlar
+
+Kendi ayarlarını `~/.config/sysblackbox/ayar.yaml` dosyasına yaz, sonra sysblackbox'tan çıkıp yeniden aç. Bütün
+seçeneklerin açıklaması [config/varsayilan.yaml](config/varsayilan.yaml) içinde. En çok işe yarayanlar:
+
+```yaml
+kara_kutu:
+  acik: true               # false: hiçbir şey kaydedilmez
+  ayrinti_saat: 24         # ayrıntılı geçmiş, saat
+  ozet_gun: 30             # özet geçmiş, gün
+  en_cok_mb: 64            # boyut sınırı; önce en eskisi silinir
+  ros_kaydi: false         # true: ROS da kaydedilir; köprü oturum boyunca çalışır
+  ros_topicleri: ["/scan"] # kaydedilecek topic'ler, en çok 8
+  ros_domain_id: 0         # yalnız ROS 2; .bashrc'de veriyorsan buraya da yaz
+bildirim:
+  acik: false              # true: uzun süren sorunlar haber verilir
 ```
 
-Ayarların ev klasöründe kalır; paket onlara dokunmaz.
+## Gizlilik
+
+- **Hiçbir şey bilgisayarından çıkmaz.** Telemetri, hesap ve internet bağlantısı yok.
+- **İstisna:** `sysblackbox-ros`, çoğunlukla şifresiz olan ROS ağına katılır. Yalnız Robotik sayfası açıkken ya da
+  ROS kaydı açıksa çalışır.
+- **Kaydedilenler:** kullanım, sıcaklık, disk hızı ve en çok kaynak kullanan programların adı. ROS kaydı açıksa topic
+  hızı, mesaj yaşı ve kaybolan node adları.
+- **Hiç kaydedilmeyenler:** komut satırı, pencere başlığı, dosya yolu, ROS mesajlarının içeriği.
+- **Yeri:** `~/.local/state/sysblackbox`; yalnız senin kullanıcın okuyabilir.
+- **Silmek için:** Geçmiş sayfası → **Kaydı sil**. Kaydı durdurmak için `acik: false` yaz.
+
+Pencere ve ajan normal kullanıcı yetkisiyle çalışır, asla root istemez. Ayrıntı: [docs/GUVENLIK.md](docs/GUVENLIK.md).
 
 ## Kaynaktan derleme
 
@@ -74,39 +143,31 @@ cd sysblackbox
 sudo apt install ./target/paket/sysblackbox_0.1.0_amd64.deb
 ```
 
-İlk derleme Rust bağımlılıklarını indirir. Paket yapmadan derlemek için:
-
-```sh
-PATH=/usr/lib/rust-1.91/bin:$PATH cargo build --release --locked
-```
-
-## Gizlilik
-
-- Telemetri yok, hesap yok, ağ bağlantısı yok.
-- Normal kullanıcı yetkisiyle çalışır, asla root istemez.
-- Pencere ile ajan, yalnız senin kullanıcının açabildiği yerel bir soketle konuşur.
-- Kara kutu tamamlandığında program adlarını tutacak, komut satırlarını tutmayacak; kayıt bilgisayarından çıkmayacak.
-
-Kuralların tamamı: [docs/GUVENLIK.md](docs/GUVENLIK.md).
+İsteğe bağlı paketler `target/paket/ek/` içine yazılır. Paketi paylaşacaksan 22.04'te üret: yeni Ubuntu'da üretilen
+paket eskisine kurulmaz.
 
 ## Bilinen sınırlar
 
-- Ubuntu 22.04 kurulu tek bir Intel + NVIDIA makinede geliştirildi. Diğer Ubuntu sürümleri denenmedi.
-- Wayland oturumu ve AMD işlemciler denenmedi.
-- Şimdilik yalnız NVIDIA ekran kartları destekleniyor.
-- Fan hızı her makinede yoktur; yalnız NVIDIA sürücüsü bildirirse gösterilir.
-- Root'a veya başka kullanıcılara ait işlemler listelenir ama sonlandırılamaz.
+Paket temiz 22.04, 24.04 ve 26.04 konteynerlerinde; 20.04 paketi de 20.04 konteynerinde kuruldu, açıldı ve kaldırıldı
+([sonuçlar](konteyner/SONUCLAR.md)). Geliştirme, Intel işlemcili ve NVIDIA ekran kartlı tek bir Ubuntu 22.04
+dizüstünde yapılıyor.
 
-## Yol haritası
+**Henüz denenmedi**
+- Wayland oturumu
+- AMD işlemciler
+- 20.04'te ve 24.04 ile sonrasında gerçek GNOME masaüstü
+- Başka NVIDIA kartlar
+- Gerçek bir oyunla FPS
+- Gerçek donanımda işlemci gücü (`sysblackbox-watt`)
 
-1. Kara kutu, "Neden yavaşladı?", özet sayfası
-2. Konteynerler, disk sağlığı, pil yıpranması, sistem raporu
-3. `.deb` olarak ilk sürüm (0.1)
-4. ROS 2 sayfası (0.2)
-5. Oyun FPS'i ve raporları
-6. İsteğe bağlı işlemci gücü servisi, ardından PPA
+**Yok**
+- Intel ve AMD ekran kartları
+- NVMe disklerin sağlık bilgisi
+- Bilgisayarın bildirmiyorsa fan hızı
+- Root'a veya başka kullanıcılara ait işlemleri sonlandırma
 
-Tasarım notları: [docs/MIMARI.md](docs/MIMARI.md).
+Geliştirme makinesinde ajan boştayken tek çekirdeğin yaklaşık %0,5-0,8'ini ve 34 MB bellek kullanıyor. Seninkinde
+farklı olabilir.
 
 ## Lisans
 

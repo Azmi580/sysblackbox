@@ -2,64 +2,134 @@
 
 [Türkçe](README.tr.md)
 
-A system monitor for Ubuntu 22.04 that aims to tell you **why** your computer is slow, not only how busy it is.
+**A task manager for Ubuntu that tells you why your computer is slow.**
 
-Most monitors show numbers and leave the conclusion to you. sysblackbox is being built to keep a short history
-of your computer, look at it when something slows down, and name the cause in plain language together with the
-measurements behind it.
+It keeps a short history of your computer, names the cause of a slowdown in plain language and shows the
+measurements behind it. If the evidence is not enough, it says so instead of guessing.
 
-> **Status:** early development, no release yet. Live monitoring works today. The history and the
-> "Why is it slow?" explanation are still being written; see the table below.
+![Summary page naming the cause of a slowdown](docs/ekran/en/ozet-sorun.png)
 
-<!-- Screenshot placeholder: add docs/images/window.png here. -->
-*Screenshot coming soon.*
+> **Status:** early development, no release yet. See [Known limits](#known-limits) for what has not been tested.
 
 ## Features
 
-| Feature | Status |
-|---|---|
-| Top bar: CPU and NVIDIA GPU usage and temperature | Available |
-| Processor: overall and per-core usage, clock speed, temperature | Available |
-| Memory and swap | Available |
-| Disks: read/write speed, activity, partitions | Available |
-| NVIDIA graphics: usage, VRAM, temperature, power, clocks, throttling reasons, processes | Available |
-| Processes: search, sort, end or force kill your own processes | Available |
-| Startup applications: turn on or off | Available |
-| Light/dark theme, chart palettes (one color-blind friendly), English and Turkish window | Available |
-| Black box: 24 hours of detailed and 30 days of summarized history | In progress |
-| "Why is it slow?": diagnosis with evidence | In progress |
-| Containers (Docker, Podman), view only | Planned |
-| Disk health and battery wear | Planned |
-| ROS 2 nodes and topics, as a separate package | Planned |
-| Game FPS chart through MangoHud | Planned |
-| Intel and AMD graphics | Planned |
+**Find the cause**
+- **Why is it slow?** Detects overheating, low memory, disk waits, a saturated processor (and the program behind
+  it) and graphics card limits.
+- **Black box:** 24 hours of detailed and 30 days of summarized history. Go back to any moment and see what was
+  happening and which programs were busiest.
+- **Compare** two time ranges: "it was fast yesterday, slow today".
+- **Notifications** for long-lasting problems, off by default.
 
-Values your hardware or driver does not report are left out.
+**See everything**
+- Processor (every core), memory, disks, network, battery, fans
+- NVIDIA graphics: usage, VRAM, temperature, power, clocks, throttling reasons, processes
+- Disk health (bad sectors on SATA drives) and battery wear
+- Docker and Podman containers, view only
+- Usage and temperature in the top bar
+
+**Take action**
+- Search, sort and end processes; see how long each one waits for the processor
+- Turn startup applications on or off
+- Game mode: a temporary performance power profile
+- System report to copy, without your user name, computer name, serial numbers or network addresses
+
+**ROS** (optional package): nodes, topic rates, jitter and message age. See [ROS](#ros).
+
+**In progress:** game page with an FPS chart and a report after each session, using MangoHud.
+
+English and Turkish, light and dark themes, several chart palettes including a color-blind friendly one.
+Pages for hardware you do not have stay hidden or say so.
+
+| History | Processor | Robotics |
+|---|---|---|
+| ![History page](docs/ekran/en/gecmis.png) | ![Processor page](docs/ekran/en/islemci.png) | ![Robotics page](docs/ekran/en/robotik.png) |
 
 ## Install
 
-There is no published package yet. Once there is one, download it from the
-[releases page](https://github.com/Azmi580/sysblackbox/releases) and run:
+> No release has been published yet. These steps apply once the first one is on the
+> [Releases](https://github.com/Azmi580/sysblackbox/releases) page. Until then, [build from source](#build-from-source).
 
-```sh
-sudo apt install ./sysblackbox_0.1.0_amd64.deb
-```
+Download the package for your Ubuntu version and run one command in the download folder:
 
-Then open **sysblackbox** from the application menu. This also starts the agent, which adds the top bar icon.
+| Ubuntu | Command |
+|---|---|
+| 22.04, 24.04, 26.04 | `sudo apt install ./sysblackbox_0.1.0_amd64.deb` |
+| 20.04 | `sudo apt install ./sysblackbox_0.1.0_ubuntu20.04_amd64.deb` |
 
-- **Start at login** is off by default. Turn it on from the top bar icon's menu: *Oturum açılınca başlat*.
-  That menu is only in Turkish for now.
-- The top bar icon needs the AppIndicator extension, which Ubuntu includes by default.
-- The NVIDIA driver is optional. Without it, graphics data is not shown.
-- Settings are explained in `/usr/share/doc/sysblackbox/examples/varsayilan.yaml` (in Turkish).
+The 20.04 package has **no window**, because Ubuntu 20.04 does not include GTK 4. It shows usage and temperature in
+the top bar and the current values in its menu.
 
-To uninstall, first turn off start at login and choose *Çıkış* (Quit) in the same menu, then run:
+Open **sysblackbox** from the application menu. It does not start at login by default; turn on **Start at login**
+in the top bar icon's menu if you want it.
+
+<details>
+<summary>Uninstall</summary>
+
+Turn off **Start at login** and choose **Quit** in the top bar menu, then:
 
 ```sh
 sudo apt remove sysblackbox
+rm -r ~/.local/state/sysblackbox ~/.config/sysblackbox   # optional: recorded history and settings
+```
+</details>
+
+### Optional packages
+
+| Package | Adds | Needs |
+|---|---|---|
+| `sysblackbox-ros` | Robotics page and ROS recording | An existing ROS installation |
+| `sysblackbox-watt` | Processor power in watts | Ubuntu 22.04 or later, a system service |
+
+Install them the same way, for example `sudo apt install ./sysblackbox-ros_0.1.0_all.deb`.
+
+**Before installing `sysblackbox-watt`:** Linux lets only root read the processor's power counter. The service runs
+as a temporary user with one capability, `CAP_DAC_READ_SEARCH`, which can read files regardless of permissions. It is
+sandboxed, has no network access and takes no input. Every user and program on the computer can see the rounded watt
+value, so do not install it on a computer shared with people you do not trust.
+
+## ROS
+
+| | Noetic | Humble | Jazzy | Lyrical |
+|---|---|---|---|---|
+| Live test of the bridge in a container | passed | passed | passed | passed |
+| Same test with the installed package | passed | passed | not tested | not tested |
+
+- It only observes: no publishing, service calls or parameter changes.
+- Measuring a topic means subscribing to it. You choose which ones, up to 8.
+- Ubuntu 20.04 has no window, so there you can record ROS data but not view it.
+
+## Settings
+
+Put your own settings in `~/.config/sysblackbox/ayar.yaml`, then quit and reopen sysblackbox. Every option is
+explained, in Turkish, in [config/varsayilan.yaml](config/varsayilan.yaml). The most useful ones:
+
+```yaml
+kara_kutu:                 # black box
+  acik: true               # false: record nothing
+  ayrinti_saat: 24         # hours of detailed history
+  ozet_gun: 30             # days of summarized history
+  en_cok_mb: 64            # size limit; the oldest data is deleted first
+  ros_kaydi: false         # true: also record ROS; the bridge then runs for the whole session
+  ros_topicleri: ["/scan"] # topics to record, up to 8
+  ros_domain_id: 0         # ROS 2 only; set it here if you set it in .bashrc
+bildirim:
+  acik: false              # true: notify about long-lasting problems
 ```
 
-Your settings stay in your home folder; the package never touches them.
+## Privacy
+
+- **Nothing leaves your computer.** No telemetry, no account, no internet connection.
+- **Exception:** `sysblackbox-ros` joins your ROS network, which is usually unencrypted. It runs only while the
+  Robotics page is open or ROS recording is on.
+- **Recorded:** usage, temperatures, disk speed and the names of the busiest programs. With ROS recording: topic
+  rates, message age and lost node names.
+- **Never recorded:** command lines, window titles, file paths, ROS message contents.
+- **Where:** `~/.local/state/sysblackbox`, readable only by your user.
+- **Delete it:** History page → **Delete history**. To stop recording, set `acik: false`.
+
+The window and the agent run as your normal user and never ask for root. Details, in Turkish:
+[docs/GUVENLIK.md](docs/GUVENLIK.md).
 
 ## Build from source
 
@@ -73,39 +143,30 @@ cd sysblackbox
 sudo apt install ./target/paket/sysblackbox_0.1.0_amd64.deb
 ```
 
-The first build downloads Rust dependencies. To build without packaging:
-
-```sh
-PATH=/usr/lib/rust-1.91/bin:$PATH cargo build --release --locked
-```
-
-## Privacy
-
-- No telemetry, no account, no network connections.
-- Runs as your normal user and never asks for root.
-- The window and the agent talk over a local socket that only your user can open.
-- The black box, when finished, will store program names but not command lines, and only on your computer.
-
-The rules are in [docs/GUVENLIK.md](docs/GUVENLIK.md) (in Turkish).
+The optional packages are written to `target/paket/ek/`. To share a package, build it on 22.04: one built on a newer
+Ubuntu will not install on older ones.
 
 ## Known limits
 
-- Developed on one Intel + NVIDIA machine running Ubuntu 22.04. Other Ubuntu versions are untested.
-- Wayland sessions and AMD processors are untested.
-- Only NVIDIA graphics cards are supported for now.
-- Fan speed is not available on every machine; it is shown only when the NVIDIA driver reports it.
-- Processes owned by root or other users are listed but cannot be ended.
+The package was installed, opened and removed in clean 22.04, 24.04 and 26.04 containers; the 20.04 package in a
+20.04 container ([results](konteyner/SONUCLAR.md), in Turkish). Development happens on one Ubuntu 22.04 laptop with
+an Intel processor and an NVIDIA card.
 
-## Roadmap
+**Not tested yet**
+- Wayland sessions
+- AMD processors
+- A real GNOME desktop on 20.04, 24.04 or later
+- Other NVIDIA cards
+- FPS with a real game
+- Processor power (`sysblackbox-watt`) on real hardware
 
-1. Black box, "Why is it slow?", summary page
-2. Containers, disk health, battery wear, system report
-3. First release (0.1) as a `.deb`
-4. ROS 2 page (0.2)
-5. Game FPS and reports
-6. Optional CPU power service, then a PPA
+**Not available**
+- Intel and AMD graphics cards
+- Health data for NVMe drives
+- Fan speed, if your computer does not report it
+- Ending processes that belong to root or other users
 
-Design notes are in [docs/MIMARI.md](docs/MIMARI.md) (in Turkish).
+On the development machine the idle agent uses about 0.5–0.8% of one core and 34 MB of memory. Yours may differ.
 
 ## License
 
