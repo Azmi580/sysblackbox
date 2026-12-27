@@ -1,5 +1,13 @@
 # sysblackbox
 
+[![CI](https://github.com/Azmi580/sysblackbox/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Azmi580/sysblackbox/actions/workflows/ci.yml)
+[![License: GPL-3.0-or-later](https://img.shields.io/badge/license-GPL--3.0--or--later-35C5F0)](LICENSE)
+[![Ubuntu 20.04 | 22.04 | 24.04 | 26.04](https://img.shields.io/badge/Ubuntu-20.04%20%7C%2022.04%20%7C%2024.04%20%7C%2026.04-E95420?logo=ubuntu&logoColor=white)](#install)
+[![Rust](https://img.shields.io/badge/Rust-1.85%2B-B7410E?logo=rust&logoColor=white)](Cargo.toml)
+![GTK 4](https://img.shields.io/badge/GTK-4-4A86CF?logo=gtk&logoColor=white)
+[![ROS: Noetic | Humble | Jazzy | Lyrical](https://img.shields.io/badge/ROS-Noetic%20%7C%20Humble%20%7C%20Jazzy%20%7C%20Lyrical-22314E?logo=ros&logoColor=white)](#ros)
+[![No telemetry](https://img.shields.io/badge/telemetry-none-2EA44F)](#privacy)
+
 [Türkçe](README.tr.md) · Developed by **Azmi Öztaş** · [GPL-3.0-or-later](LICENSE)
 
 **A task manager for Ubuntu that tells you why your computer is slow.**

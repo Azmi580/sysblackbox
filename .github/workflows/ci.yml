@@ -1,0 +1,108 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: "23 5 * * 1" # haftada bir: yeni açıklanan bağımlılık açıkları için
+  workflow_dispatch:
+
+# İş akışı depoya yazamaz.
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  test:
+    name: Test (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04, ubuntu-24.04, ubuntu-26.04]
+    steps:
+      # Eylemler sürüm etiketine değil commit'e sabit: etiket sonradan değiştirilebilir.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential pkg-config dbus libgtk-4-dev libadwaita-1-dev
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            target
+          key: ${{ matrix.os }}-${{ hashFiles('Cargo.lock') }}
+          restore-keys: ${{ matrix.os }}-
+      - name: Build
+        run: cargo build --workspace --all-features --all-targets --locked
+      - name: Test
+        run: cargo test --workspace --all-features --locked --no-fail-fast
+
+  ros:
+    name: ROS bridge
+    runs-on: ubuntu-22.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends python3-yaml
+      # ROS gerektirmeyen birim testleri; canlı denemeler konteyner/ altında.
+      - run: /usr/bin/python3 -B ros/testler/test_birim.py
+      - run: /usr/bin/python3 -B ros1/testler/test_saf.py
+
+  package:
+    name: Debian package
+    needs: test
+    runs-on: ubuntu-22.04 # paket eski glibc ile üretilir, yenilerde de çalışır
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential pkg-config dpkg-dev binutils libgtk-4-dev libadwaita-1-dev \
+            desktop-file-utils appstream man-db
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+      - run: paketleme/deb-olustur.sh
+      - name: Install, run, remove
+        run: |
+          sudo apt-get install -y ./target/paket/sysblackbox_*_amd64.deb
+          sysblackbox-agent --bir-kez >/dev/null
+          sudo apt-get remove -y sysblackbox
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: deb
+          path: |
+            target/paket/*.deb
+            target/paket/SHA256SUMS
+          retention-days: 14
+
+  audit:
+    name: Dependency audit
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup default stable && cargo install cargo-audit --locked
+      - run: cargo audit
