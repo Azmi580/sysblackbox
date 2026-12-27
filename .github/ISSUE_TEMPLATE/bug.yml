@@ -1,0 +1,27 @@
+name: Bug report / Hata bildirimi
+description: Something is wrong or missing / Bir şey yanlış ya da eksik
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened? / Ne oldu?
+      description: What did you expect instead? / Ne olmasını bekliyordun?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce / Nasıl tekrarlanır?
+  - type: input
+    id: version
+    attributes:
+      label: sysblackbox version / sürümü
+      placeholder: "0.1.0 (dpkg -s sysblackbox)"
+    validations:
+      required: true
+  - type: textarea
+    id: report
+    attributes:
+      label: System report / Sistem raporu
+      description: App menu → System report → Copy. Read it before posting. / Uygulama menüsü → Sistem raporu → Kopyala. Göndermeden önce oku.
