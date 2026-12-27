@@ -187,7 +187,7 @@ for k in ros ros1; do
     install -m 644 "$KOK/$k"/*.md "$BELGE/"
 done
 paket_kapat all "$CIKTI" aciklama-ros "Depends: python3 (>= 3.8), python3-yaml, sysblackbox" \
-    "Suggests: ros-humble-ros-base | ros-jazzy-ros-base | ros-lyrical-ros-base | ros-noetic-ros-base"
+    "Suggests: ros-humble-ros-base | ros-jazzy-ros-base | ros-kilted-ros-base | ros-lyrical-ros-base | ros-foxy-ros-base | ros-noetic-ros-base"
 
 # --- sysblackbox-watt. Yetkili servis ana programdan sonra makinede kalmasın diye ona bağlıdır.
 paket_ac sysblackbox-watt

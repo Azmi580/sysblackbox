@@ -63,6 +63,7 @@ jobs:
       - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends python3-yaml
       # ROS gerektirmeyen birim testleri; canlı denemeler konteyner/ altında.
       - run: /usr/bin/python3 -B ros/testler/test_birim.py
+      - run: /usr/bin/python3 -B ros/testler/test_dayaniklilik.py
       - run: /usr/bin/python3 -B ros1/testler/test_saf.py
 
   package:

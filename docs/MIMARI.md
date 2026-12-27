@@ -264,10 +264,10 @@ Farklar derleme ayarında ve küçük uyum katmanlarında tutulur.
 
 | Ubuntu | ROS | Durum |
 |---|---|---|
-| 22.04 | Humble | Ana hedef |
-| 24.04 | Jazzy | Hedef |
-| 26.04 | Lyrical | Hedef |
-| 20.04 | Noetic (ROS 1) | Sınırlı: aşağıya bak |
+| 22.04 | Humble, Iron | Ana hedef |
+| 24.04 | Jazzy, Kilted | Hedef |
+| 26.04 | Lyrical, Rolling | Hedef |
+| 20.04 | Noetic (ROS 1), Foxy, Galactic | Sınırlı: aşağıya bak |
 
 - **20.04'te GTK4 ve libadwaita depoda yok**; pencere bu haliyle derlenmez. Üst bar ajanı ve ROS köprüsü GTK
   istemez. Pencere için ayrı çözüm (GTK4'ü pakete gömme ya da Flatpak) denenmeden söz verilmez.
