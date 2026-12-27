@@ -1025,9 +1025,10 @@ abc: FLOCK ADVISORY WRITE 9004 00:1a:42 0 EOF
         let _kilit = SUREC_TEST_KILIDI.lock().unwrap_or_else(|e| e.into_inner());
         let g = GeciciKlasor::yeni("baslama-sure");
         let ajan_yolu = g.yol().join(AJAN_IKILI_ADI);
-        ikili_kopyala("/usr/bin/sleep", &ajan_yolu);
+        // `sleep` olmaz: 26.04'te coreutils tek ikilidir, adı değişince hemen çıkar.
+        ikili_kopyala("/usr/bin/bash", &ajan_yolu);
 
-        let arglar = [OsStr::new("0.4")];
+        let arglar = [OsStr::new("-c"), OsStr::new("sleep 0.4; :")];
         let sonuc = yeniden_baslat_ic(
             g.yol(),
             Some(&g.yol().join("sysblackbox")),
