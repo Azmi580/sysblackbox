@@ -5,17 +5,40 @@ use gtk::pango;
 use gtk::prelude::*;
 
 use ortak::ayar::Ayar;
-use ortak::metin::{doldur, metin};
-use ortak::olcum::{Cpu, Olcum};
+use ortak::metin::{doldur, metin, Metin};
+use ortak::olcum::{AjanSatiri, Cpu, Fan, Olcum};
 
 use crate::bicim::{frekans_ghz, ondalik, pencere_suresi, sicaklik, sure, temiz_sonlu, watt, yuzde_tam};
 use crate::gecmis::EN_COK_CEKIRDEK;
 use crate::grafik::{cizgi_grafik_ciz, CizgiGrafikAyar};
 use crate::renk::{durum_sinifi_uygula, Durum, RenkPaleti};
 use crate::sayfalar::{
-    flow_oge_gorunurlugu, kart_kutusu, sayfa_sarici, CizimBaglami, DurumRozet, KenarGorsel,
-    KenarOzet, MetrikBlok, Sayfa, SayfaGrubu,
+    flow_oge_gorunurlugu, kart_kutusu, sayfa_sarici, AnahtarDegerSatir, CizimBaglami, DurumRozet,
+    KenarGorsel, KenarOzet, MetrikBlok, Sayfa, SayfaGrubu,
 };
+
+/// Fan devrini dile uygun biçimler (`0` ise "Duruyor" / "Stopped").
+pub fn fan_devir_bicimle(devir: u32, m: &'static Metin) -> String {
+    if devir == 0 {
+        m.cpu_fan_duruyor.to_owned()
+    } else {
+        doldur(m.cpu_fan_devir, &[("devir", &devir.to_string())])
+    }
+}
+
+/// Fan etiketini döndürür; etiket yoksa sıra numarasına göre `"Fan N"` üretir.
+pub fn fan_adi_bicimle(fan: &Fan, sira: usize, m: &'static Metin) -> String {
+    if let Some(et) = fan.etiket.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        et.to_owned()
+    } else {
+        let no = if fan.no > 0 {
+            fan.no
+        } else {
+            (sira + 1) as u32
+        };
+        doldur(m.cpu_fan_varsayilan_ad, &[("no", &no.to_string())])
+    }
+}
 
 struct CekirdekKutu {
     yuzde: gtk::Label,
@@ -38,6 +61,10 @@ pub struct CpuSayfasi {
     cekirdek_izgara: gtk::FlowBox,
     cekirdek_kimlikleri: Vec<u32>,
     cekirdek_kutulari: Vec<CekirdekKutu>,
+    fan_kart: gtk::Box,
+    fan_liste_kutu: gtk::Box,
+    fan_kimlikleri: Vec<(String, u32, Option<String>)>,
+    fan_satirlari: Vec<AnahtarDegerSatir>,
     baglam: CizimBaglami,
 }
 
@@ -152,6 +179,13 @@ impl CpuSayfasi {
         cekirdek_izgara.set_max_children_per_line(8);
         icerik.append(&cekirdek_izgara);
 
+        // Fanlar kartı (fan algılayıcısı yoksa gizli)
+        let fan_kart = kart_kutusu(Some(m.cpu_fanlar_baslik));
+        let fan_liste_kutu = gtk::Box::new(gtk::Orientation::Vertical, 6);
+        fan_kart.append(&fan_liste_kutu);
+        fan_kart.set_visible(false);
+        icerik.append(&fan_kart);
+
         let kok = sayfa_sarici(&icerik);
 
         Self {
@@ -168,6 +202,10 @@ impl CpuSayfasi {
             cekirdek_izgara,
             cekirdek_kimlikleri: Vec::new(),
             cekirdek_kutulari: Vec::new(),
+            fan_kart,
+            fan_liste_kutu,
+            fan_kimlikleri: Vec::new(),
+            fan_satirlari: Vec::new(),
             baglam,
         }
     }
@@ -364,6 +402,39 @@ impl CpuSayfasi {
         }
     }
 
+    fn fanlari_guncelle(&mut self, fanlar: &[Fan]) {
+        if fanlar.is_empty() {
+            self.fan_kart.set_visible(false);
+            return;
+        }
+        self.fan_kart.set_visible(true);
+        let m = metin(self.baglam.dil);
+        let degisti = fanlar.len() != self.fan_kimlikleri.len()
+            || !fanlar
+                .iter()
+                .zip(&self.fan_kimlikleri)
+                .all(|(f, (a, n, e))| f.aygit == *a && f.no == *n && f.etiket == *e);
+        if degisti {
+            while let Some(cocuk) = self.fan_liste_kutu.first_child() {
+                self.fan_liste_kutu.remove(&cocuk);
+            }
+            self.fan_satirlari.clear();
+            self.fan_kimlikleri = fanlar
+                .iter()
+                .map(|f| (f.aygit.clone(), f.no, f.etiket.clone()))
+                .collect();
+            for (i, fan) in fanlar.iter().enumerate() {
+                let ad = fan_adi_bicimle(fan, i, m);
+                let satir = AnahtarDegerSatir::yeni(&ad);
+                self.fan_liste_kutu.append(&satir.kutu);
+                self.fan_satirlari.push(satir);
+            }
+        }
+        for (satir, fan) in self.fan_satirlari.iter().zip(fanlar) {
+            satir.ayarla(&fan_devir_bicimle(fan.devir, m));
+        }
+    }
+
     pub fn temizle(&mut self) {
         self.toplam_yuzde.set_text("—");
         self.durum_rozet.guncelle(Durum::Normal);
@@ -375,6 +446,9 @@ impl CpuSayfasi {
             kutu.yuzde.set_text("—");
             kutu.frekans.set_text("—");
             kutu.sicaklik.set_text("—");
+        }
+        for satir in &self.fan_satirlari {
+            satir.deger.set_text("—");
         }
         self.grafikleri_ciz();
     }
@@ -450,11 +524,47 @@ impl Sayfa for CpuSayfasi {
         CpuSayfasi::guncelle(self, &olcum.cpu, ayar);
     }
 
+    fn guncelle_satirdan(&mut self, satir: &AjanSatiri, ayar: &Ayar) {
+        CpuSayfasi::guncelle(self, &satir.ajan.olcum.cpu, ayar);
+        self.fanlari_guncelle(&satir.fanlar);
+    }
+
     fn ciz(&self) {
         self.grafikleri_ciz();
     }
 
     fn temizle(&mut self) {
         CpuSayfasi::temizle(self);
+    }
+}
+
+#[cfg(test)]
+mod testler {
+    use super::*;
+    use ortak::metin::Dil;
+
+    #[test]
+    fn fan_devir_ve_ad_bicimi_iki_dilde() {
+        let tr = metin(Dil::Tr);
+        let en = metin(Dil::En);
+        assert_eq!(fan_devir_bicimle(0, tr), "Duruyor");
+        assert_eq!(fan_devir_bicimle(0, en), "Stopped");
+        assert_eq!(fan_devir_bicimle(2400, tr), "2400 devir/dk");
+        assert_eq!(fan_devir_bicimle(2400, en), "2400 RPM");
+
+        let etiketsiz = Fan {
+            aygit: "nct6775".to_owned(),
+            no: 1,
+            etiket: None,
+            devir: 1200,
+        };
+        let etiketli = Fan {
+            aygit: "nct6775".to_owned(),
+            no: 2,
+            etiket: Some("CPU Fan".to_owned()),
+            devir: 2400,
+        };
+        assert_eq!(fan_adi_bicimle(&etiketsiz, 0, tr), "Fan 1");
+        assert_eq!(fan_adi_bicimle(&etiketli, 1, tr), "CPU Fan");
     }
 }
