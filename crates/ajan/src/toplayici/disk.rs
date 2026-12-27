@@ -233,3 +233,23 @@ mod testler {
         assert!(!["loop1", "ram0", "zram0", "dm-0", "md127"].iter().any(|a| gercek_disk(a)));
     }
 }
+
+#[cfg(test)]
+#[path = "../../../ortak/tests/rastgele.rs"]
+mod rastgele;
+
+#[cfg(test)]
+mod bozuk_girdi {
+    use super::*;
+
+    #[test]
+    fn bozuk_mountinfo_ve_diskstats() {
+        rastgele::dene("disk", 9, |r| {
+            let m = r.boz_metin(&[
+                "34 30 8:1 / /media/USB\\040Disk\\134a rw - vfat /dev/sda1 rw\n",
+                "   8       0 sda 158 0 8624 1071 5 0 100 0 0 913 1071 0 0 0 0 0 0\n",
+            ]);
+            let _ = (mountinfo_ayristir(&m), diskstats_ayristir(&m), kacis_coz(&m));
+        });
+    }
+}

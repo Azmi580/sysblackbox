@@ -2,6 +2,14 @@
 
 #![deny(unsafe_code)]
 
+/// Standart `eprintln!` yazamayınca panikler; hata çıktısı dolu diskteki bir dosyaysa ya da okuyanı
+/// kapandıysa ajan durmasın. Modüllerden önce tanımlı olduğundan hepsinde bu geçerlidir.
+macro_rules! eprintln {
+    ($($girdi:tt)*) => {{
+        let _ = std::io::Write::write_fmt(&mut std::io::stderr(), format_args!("{}\n", format_args!($($girdi)*)));
+    }};
+}
+
 mod bildirim;
 mod gpu;
 #[allow(unsafe_code)]

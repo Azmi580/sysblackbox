@@ -1,49 +1,33 @@
 //! Oturum açılınca başlama: `~/.config/autostart/sysblackbox.desktop`.
 
+use ortak::baslangic_kaydi::{self, AjanKomutu, DOSYA_ADI};
 use std::fs::{File, OpenOptions, Permissions};
 use std::io::{self, ErrorKind, Read, Write};
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 
 const EN_BUYUK_DOSYA: u64 = 64 * 1024;
-const GRUP: &[u8] = b"[Desktop Entry]";
-const ACIK: &[u8] = b"X-GNOME-Autostart-enabled";
 
 pub fn dosya_yolu() -> Option<PathBuf> {
     // Ayar dosyasıyla aynı kök: $XDG_CONFIG_HOME ya da ~/.config.
     let kok = ortak::ayar::kullanici_ayar_yolu()?.parent()?.parent()?.to_owned();
-    Some(kok.join("autostart/sysblackbox.desktop"))
+    Some(kok.join("autostart").join(DOSYA_ADI))
 }
 
-/// Yalnız `[Desktop Entry]` grubuna bakılır. Kapalı dosya silinmez, işaretlenir; GNOME'un aracı da böyle yapar.
 pub fn acik_mi(dosya: &Path) -> bool {
-    let Ok(Some(icerik)) = oku(dosya) else { return false };
-    let (mut grupta, mut gizli, mut acik) = (false, false, true);
-    for satir in icerik.split(|b| *b == b'\n').map(<[u8]>::trim_ascii) {
-        if let Some(g) = grup(satir) {
-            grupta = g == GRUP;
-        } else if let Some((anahtar, deger)) = anahtar_deger(satir).filter(|_| grupta) {
-            match anahtar {
-                b"Hidden" => gizli |= deger.eq_ignore_ascii_case(b"true"),
-                ACIK => acik = !deger.eq_ignore_ascii_case(b"false"),
-                _ => {}
-            }
-        }
-    }
-    acik && !gizli
+    matches!(oku(dosya), Ok(Some(icerik)) if baslangic_kaydi::acik_mi(&icerik))
 }
 
 /// Dosya varsa kullanıcının eklediği alanlar durur; yalnız açık/kapalı satırı ve eskimiş ajan yolu değişir.
-/// Panelin Başlangıç sayfası da aynı dosyayı aynı kuralla düzenler (`pencere/src/baslangic.rs`).
 pub fn ayarla(dosya: &Path, ajan: &Path, acik: bool) -> io::Result<()> {
     let gecersiz = |m: &str| io::Error::new(ErrorKind::InvalidInput, m.to_owned());
-    let exec = ajan.to_str().and_then(exec_kacisla).ok_or_else(|| gecersiz("ajan yolu .desktop dosyasına yazılamıyor"))?;
+    let komut = AjanKomutu::yeni(ajan).ok_or_else(|| gecersiz("ajan yolu .desktop dosyasına yazılamıyor"))?;
     let (yeni, izin) = match oku(dosya)? {
         None if !acik => return Ok(()),
-        None => (icerik(&exec).into_bytes(), Permissions::from_mode(0o644)),
+        None => (komut.yeni_kayit().into_bytes(), Permissions::from_mode(0o644)),
         // Bağın yerine dosya koymak, hedefi başka yerde yöneten kullanıcının düzenini bozardı.
         Some(_) if dosya.is_symlink() => return Err(gecersiz("başlangıç dosyası sembolik bağ, değiştirilmedi")),
-        Some(eski) => (duzenle(&eski, ajan, &exec, acik), std::fs::metadata(dosya)?.permissions()),
+        Some(eski) => (komut.duzenle(&eski, acik, Path::exists), std::fs::metadata(dosya)?.permissions()),
     };
     let klasor = dosya.parent().ok_or_else(|| gecersiz("başlangıç dosyasının klasörü yok"))?;
     std::fs::create_dir_all(klasor)?;
@@ -79,152 +63,19 @@ fn oku(dosya: &Path) -> io::Result<Option<Vec<u8>>> {
     Ok(Some(icerik))
 }
 
-fn grup(satir: &[u8]) -> Option<&[u8]> {
-    (satir.starts_with(b"[") && satir.ends_with(b"]")).then_some(satir)
-}
-
-fn anahtar_deger(satir: &[u8]) -> Option<(&[u8], &[u8])> {
-    let i = satir.iter().position(|b| *b == b'=').filter(|_| !satir.starts_with(b"#"))?;
-    Some((satir[..i].trim_ascii(), satir[i + 1..].trim_ascii()))
-}
-
-/// Satır satır, bayt bayt korur. Açarken `Hidden=true` da kaldırılır; yoksa açmanın etkisi olmazdı.
-fn duzenle(eski: &[u8], ajan: &Path, exec: &str, acik: bool) -> Vec<u8> {
-    let satir_sonu: &[u8] = if eski.windows(2).any(|c| c == b"\r\n") { b"\r\n" } else { b"\n" };
-    let durum = [ACIK, if acik { b"=true" } else { b"=false" }].concat();
-    let mut sonuc = Vec::with_capacity(eski.len() + 64);
-    let (mut grupta, mut grup_var, mut yazildi) = (false, false, false);
-    for satir in eski.split_inclusive(|b| *b == b'\n') {
-        let govde = satir.strip_suffix(b"\n").map_or(satir, |s| s.strip_suffix(b"\r").unwrap_or(s));
-        let sonu = &satir[govde.len()..];
-        if let Some(g) = grup(govde.trim_ascii()) {
-            if grupta && !yazildi {
-                sonuc.extend([&durum[..], satir_sonu].concat());
-                yazildi = true;
-            }
-            grupta = g == GRUP;
-            grup_var |= grupta;
-        } else if let Some((anahtar, deger)) = anahtar_deger(govde.trim_ascii()).filter(|_| grupta) {
-            let yeni = match anahtar {
-                // Yinelenen anahtarın yalnız ilki kalır.
-                ACIK if yazildi => continue,
-                ACIK => {
-                    yazildi = true;
-                    Some(durum.clone())
-                }
-                b"Hidden" if acik && deger.eq_ignore_ascii_case(b"true") => Some(b"Hidden=false".to_vec()),
-                b"Exec" => std::str::from_utf8(deger)
-                    .ok()
-                    .and_then(|d| exec_guncelle(d, ajan, exec))
-                    .map(|d| format!("Exec={d}").into_bytes()),
-                _ => None,
-            };
-            if let Some(y) = yeni {
-                sonuc.extend(y);
-                sonuc.extend_from_slice(sonu);
-                continue;
-            }
-        }
-        sonuc.extend_from_slice(satir);
-    }
-    if yazildi {
-        return sonuc;
-    }
-    if !sonuc.is_empty() && !sonuc.ends_with(b"\n") {
-        sonuc.extend_from_slice(satir_sonu);
-    }
-    if grup_var {
-        sonuc.extend(durum);
-        if eski.ends_with(b"\n") {
-            sonuc.extend_from_slice(satir_sonu);
-        }
-    } else if acik {
-        // Boş ya da bozuk dosya: çalışan bir kayıt eklenir.
-        sonuc.extend(icerik(exec).into_bytes());
-    }
-    sonuc
-}
-
-/// Komut ajanın eski yerini ya da artık olmayan bir dosyayı gösteriyorsa yalnız yolu değiştirir, girdiler kalır.
-/// Kullanıcının yazdığı başka komuta (ör. `env X=1 …`) dokunmaz. Değişiklik gerekmiyorsa `None`.
-fn exec_guncelle(deger: &str, ajan: &Path, exec: &str) -> Option<String> {
-    let (komut, son) = ilk_kelime(deger)?;
-    let komut = Path::new(&komut);
-    let eski = komut.is_absolute() && komut != ajan && (komut.file_name() == ajan.file_name() || !komut.exists());
-    eski.then(|| format!("{exec}{}", &deger[son..]))
-}
-
-/// Exec değerinin çözülmüş ilk kelimesi ve ham metinde bittiği yer.
-fn ilk_kelime(deger: &str) -> Option<(String, usize)> {
-    // Birinci çözüm (.desktop metni): her karakter ve ham metinde bittiği yer.
-    let mut cozulen = Vec::new();
-    let mut ham = deger.char_indices();
-    while let Some((i, c)) = ham.next() {
-        let (c, i) = match c {
-            '\\' => match ham.next()? {
-                (i, 's') => (' ', i),
-                (i, c) => (c, i),
-            },
-            _ => (c, i + c.len_utf8() - 1),
-        };
-        cozulen.push((c, i + 1));
-    }
-    let tirnakli = cozulen.first()?.0 == '"';
-    let mut harfler = cozulen.into_iter().skip(usize::from(tirnakli));
-    let (mut kelime, mut son) = (String::new(), 0);
-    loop {
-        match harfler.next() {
-            Some(('"', i)) if tirnakli => {
-                son = i;
-                break;
-            }
-            // Kapanmamış tırnak.
-            None if tirnakli => return None,
-            None => break,
-            Some((' ' | '\t', _)) if !tirnakli => break,
-            Some(('\\', _)) if tirnakli => kelime.push(harfler.next()?.0),
-            Some((c, i)) => {
-                kelime.push(c);
-                son = i;
-            }
-        }
-    }
-    Some((kelime.replace("%%", "%"), son))
-}
-
-fn icerik(exec: &str) -> String {
-    format!(
-        "[Desktop Entry]\nType=Application\nName=sysblackbox\n\
-         Comment=CPU ve sıcaklığı üst barda gösterir\nExec={exec} --gecikmeli\n\
-         Icon=utilities-system-monitor\nTerminal=false\nX-GNOME-Autostart-enabled=true\n"
-    )
-}
-
-/// Exec değeri iki kez çözülür: önce .desktop metni (`\\`), sonra tırnak içi. `%` ayrıca katlanır.
-fn exec_kacisla(yol: &str) -> Option<String> {
-    if yol.chars().any(char::is_control) {
-        return None;
-    }
-    let mut s = String::from("\"");
-    for c in yol.chars() {
-        match c {
-            '\\' => s.push_str(r"\\\\"),
-            '"' | '`' | '$' => {
-                s.push_str(r"\\");
-                s.push(c);
-            }
-            '%' => s.push_str("%%"),
-            _ => s.push(c),
-        }
-    }
-    s.push('"');
-    Some(s)
-}
-
 #[cfg(test)]
 mod testler {
     use super::*;
     use crate::gecici::GeciciKlasor;
+
+    /// Yazılan kaydın beklenen hâli. Panelin testi de bu metni buradan okur (`pencere/src/baslangic.rs`).
+    fn icerik(exec: &str) -> String {
+        format!(
+            "[Desktop Entry]\nType=Application\nName=sysblackbox\n\
+             Comment=CPU ve sıcaklığı üst barda gösterir\nExec={exec} --gecikmeli\n\
+             Icon=utilities-system-monitor\nTerminal=false\nX-GNOME-Autostart-enabled=true\n"
+        )
+    }
 
     #[test]
     fn yaz_oku_kapat() {
@@ -258,22 +109,6 @@ mod testler {
         assert_eq!(std::fs::read_to_string(&d).unwrap(), m);
     }
 
-    fn cevir(eski: &[u8], acik: bool) -> Vec<u8> {
-        duzenle(eski, Path::new("/yeni/ajan"), &exec_kacisla("/yeni/ajan").unwrap(), acik)
-    }
-
-    /// Örnekler ve beklenen baytlar `pencere/src/baslangic.rs` testlerindekilerle aynı.
-    #[test]
-    fn pencereyle_ayni_sonucu_verir() {
-        let ham = b"# Ust yorum\n[Desktop Entry]\nName=Ornek\n# Ic yorum\nExec=/bin/true\n\n[Desktop Action Yeni]\nName=Yeni\nX-GNOME-Autostart-enabled=true\n";
-        let kapali = cevir(ham, false);
-        assert_eq!(kapali, b"# Ust yorum\n[Desktop Entry]\nName=Ornek\n# Ic yorum\nExec=/bin/true\n\nX-GNOME-Autostart-enabled=false\n[Desktop Action Yeni]\nName=Yeni\nX-GNOME-Autostart-enabled=true\n");
-        assert_eq!(cevir(&kapali, true), b"# Ust yorum\n[Desktop Entry]\nName=Ornek\n# Ic yorum\nExec=/bin/true\n\nX-GNOME-Autostart-enabled=true\n[Desktop Action Yeni]\nName=Yeni\nX-GNOME-Autostart-enabled=true\n");
-        let crlf = b"[Desktop Entry]\r\nName=Test\r\nX-GNOME-Autostart-enabled=true\r\n";
-        assert_eq!(cevir(crlf, false), b"[Desktop Entry]\r\nName=Test\r\nX-GNOME-Autostart-enabled=false\r\n");
-        assert_eq!(cevir(b"[Desktop Entry]\nName=Test", false), b"[Desktop Entry]\nName=Test\nX-GNOME-Autostart-enabled=false");
-        assert_eq!(cevir(b"# \xff\xfe\n[Desktop Entry]\nName=T\n", false), b"# \xff\xfe\n[Desktop Entry]\nName=T\nX-GNOME-Autostart-enabled=false\n");
-    }
 
     #[test]
     fn acik_kapali_pencere_gibi_okunur() {
@@ -297,22 +132,6 @@ mod testler {
     }
 
     #[test]
-    fn eski_exec_yolu_guncellenir_kullanicinin_komutu_kalir() {
-        let e = |d: &str| exec_guncelle(d, Path::new("/yeni/ajan"), "\"/yeni/ajan\"");
-        assert_eq!(e("\"/eski yer/ajan\" --gecikmeli %U").as_deref(), Some("\"/yeni/ajan\" --gecikmeli %U"));
-        assert_eq!(e("/eski/ajan").as_deref(), Some("\"/yeni/ajan\""));
-        assert_eq!(e("/olmayan/program --x").as_deref(), Some("\"/yeni/ajan\" --x"));
-        for kalan in ["\"/yeni/ajan\" --gecikmeli", "/yeni/ajan -x", "/bin/sh -c '/eski/ajan'", "ajan", "", "\"/eski/ajan"] {
-            assert_eq!(e(kalan), None, "{kalan}");
-        }
-        // Kendi yazdığımız kaçışlar geri okunur.
-        for yol in [r#"/a%b/$x`"\"#, "/a b/ş", "/düz"] {
-            let k = exec_kacisla(yol).unwrap();
-            assert_eq!(ilk_kelime(&format!("{k} --gecikmeli")), Some((yol.to_owned(), k.len())));
-        }
-    }
-
-    #[test]
     fn bag_ve_izin_korunur() {
         let g = GeciciKlasor::yeni();
         let (asil, bag) = (g.yol().join("asil"), g.yol().join("a.desktop"));
@@ -327,9 +146,4 @@ mod testler {
         assert!(ayarla(&bag, Path::new("/x"), true).is_err() && bag.is_symlink());
     }
 
-    #[test]
-    fn exec_kacislari() {
-        assert_eq!(exec_kacisla(r#"/a%b/$x`"\"#).unwrap(), r#""/a%%b/\\$x\\`\\"\\\\""#);
-        assert!(exec_kacisla("/a\nExec=kötü").is_none());
-    }
 }

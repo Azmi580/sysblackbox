@@ -22,6 +22,8 @@ type AygitBellek1 = unsafe extern "C" fn(Aygit, *mut Bellek1) -> c_int;
 type AygitPci = unsafe extern "C" fn(Aygit, *mut Pci) -> c_int;
 type AygitIslemler = unsafe extern "C" fn(Aygit, *mut c_uint, *mut Islem) -> c_int;
 
+/// Yol içermez: yalnız sistemin kütüphane yollarında aranır.
+const KITAPLIK: &CStr = c"libnvidia-ml.so.1";
 const SICAKLIK_GPU: c_uint = 0;
 const ESIK_YAVASLAMA: c_uint = 1;
 const SAAT_CEKIRDEK: c_uint = 0;
@@ -150,7 +152,7 @@ impl Nvml {
     /// Zorunlu işlevleriyle birlikte kütüphane. Yol ayardan alınmaz, süreç boyunca açık kalır.
     fn kitapligi_ac() -> Option<(*mut c_void, Baslat, Adet, TutamacAl)> {
         // SAFETY: sabit ad, yol ayardan alınmaz; kütüphane süreç boyunca açık kalır.
-        let k = unsafe { libc::dlopen(c"libnvidia-ml.so.1".as_ptr(), libc::RTLD_NOW | libc::RTLD_LOCAL) };
+        let k = unsafe { libc::dlopen(KITAPLIK.as_ptr(), libc::RTLD_NOW | libc::RTLD_LOCAL) };
         if k.is_null() {
             return None;
         }

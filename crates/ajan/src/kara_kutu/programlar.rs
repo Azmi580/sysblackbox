@@ -25,7 +25,7 @@ pub struct Programlar {
 impl Programlar {
     pub fn yeni() -> Self {
         Programlar {
-            tarayici: ProcTarayici::yeni(),
+            tarayici: ProcTarayici::yalin(),
             uygulamalar: UygulamaDizini::default(),
             bekleme: HashMap::new(),
             onceki_an: Instant::now(),

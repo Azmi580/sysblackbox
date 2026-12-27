@@ -42,6 +42,11 @@ pub fn kilit_al(klasor: &Path) -> io::Result<Option<File>> {
     Ok(sistem::kilitle(&dosya)?.then_some(dosya))
 }
 
+/// Yalnız ajanın kendi kullanıcısı bağlanabilir. Kimliği okunamayan ve root dahil başka kullanıcı reddedilir.
+fn kabul_edilir(karsi: Option<u32>, kendi: u32) -> bool {
+    karsi == Some(kendi)
+}
+
 struct Istemci {
     akis: UnixStream,
     artik: Vec<u8>,
@@ -111,7 +116,7 @@ impl Soket {
         }
         while let Ok((akis, _)) = self.dinleyici.accept() {
             if self.istemciler.len() >= EN_COK_ISTEMCI
-                || sistem::karsi_kullanici(&akis) != Some(sistem::kullanici_no())
+                || !kabul_edilir(sistem::karsi_kullanici(&akis), sistem::kullanici_no())
                 || akis.set_nonblocking(true).is_err()
                 || sistem::gonderme_tamponu(&akis, ortak::EN_BUYUK_SATIR).is_err()
                 // İstemciden veri beklenmez; okuma yönü kapatılır.
@@ -172,6 +177,17 @@ mod testler {
         assert!(!s.istemci_var());
         drop(s);
         assert!(!yol.exists());
+    }
+
+    #[test]
+    fn baska_kullanici_reddedilir() {
+        assert!(kabul_edilir(Some(1000), 1000));
+        for karsi in [None, Some(0), Some(1001), Some(u32::MAX)] {
+            assert!(!kabul_edilir(karsi, 1000), "{karsi:?}");
+        }
+        // Kimlik çekirdekten gelir.
+        let (a, _b) = UnixStream::pair().unwrap();
+        assert_eq!(sistem::karsi_kullanici(&a), Some(sistem::kullanici_no()));
     }
 
     #[test]
