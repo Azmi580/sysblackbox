@@ -29,6 +29,7 @@ pub struct Ayar {
     pub kara_kutu: KaraKutuAyari,
     pub teshis: TeshisAyari,
     pub bildirim: BildirimAyari,
+    pub yuzen_gosterge: YuzenGostergeAyari,
 }
 
 /// Alanların açıklaması `config/varsayilan.yaml` dosyasında.
@@ -85,6 +86,14 @@ pub struct BildirimAyari {
     pub pencere_sn: u64,
     pub en_az_sn: u64,
     pub sessizlik_dk: u64,
+}
+
+/// Alanların açıklaması `config/varsayilan.yaml` dosyasında.
+#[derive(Debug, Clone, PartialEq)]
+pub struct YuzenGostergeAyari {
+    pub yoklama_ms: u64,
+    pub fps_yenileme_ms: u64,
+    pub grafik_sn: u64,
 }
 
 /// `$XDG_CONFIG_HOME/sysblackbox/ayar.yaml` ya da `~/.config/...`.
@@ -145,6 +154,7 @@ impl Ayar {
         let kutu = |ad: &str, az: u64, cok: u64| sayi("kara_kutu", ad, az, cok);
         let teshis = |ad: &str, az: u64, cok: u64| sayi("teshis", ad, az, cok);
         let bildirim = |ad: &str, az: u64, cok: u64| sayi("bildirim", ad, az, cok);
+        let yuzen = |ad: &str, az: u64, cok: u64| sayi("yuzen_gosterge", ad, az, cok);
         Ayar {
             acilis_gecikmesi_sn: sayi("ajan", "acilis_gecikmesi_sn", 0, 300),
             yenileme_ms: sayi("ajan", "yenileme_ms", 250, 10_000),
@@ -207,6 +217,11 @@ impl Ayar {
                 pencere_sn: bildirim("pencere_sn", 30, 1800),
                 en_az_sn: bildirim("en_az_sn", 30, 1800),
                 sessizlik_dk: bildirim("sessizlik_dk", 1, 1440),
+            },
+            yuzen_gosterge: YuzenGostergeAyari {
+                yoklama_ms: yuzen("yoklama_ms", 250, 5000),
+                fps_yenileme_ms: yuzen("fps_yenileme_ms", 500, 10_000),
+                grafik_sn: yuzen("grafik_sn", 15, 600),
             },
         }
     }
@@ -318,6 +333,50 @@ mod testler {
         let a = Ayar::metinden("bildirim: {acik: true, sessizlik_dk: 0, en_az_sn: 60}").bildirim;
         assert_eq!((a.acik, a.sessizlik_dk, a.en_az_sn), (true, v.sessizlik_dk, 60));
         assert!(!Ayar::metinden("bildirim: {acik: evet}").bildirim.acik);
+    }
+
+    #[test]
+    fn yuzen_gosterge_ayarlari() {
+        let v = Ayar::metinden("").yuzen_gosterge;
+        assert_eq!((v.yoklama_ms, v.fps_yenileme_ms, v.grafik_sn), (500, 1000, 60));
+
+        let gecerli = Ayar::metinden(
+            "yuzen_gosterge: {yoklama_ms: 250, fps_yenileme_ms: 10000, grafik_sn: 15}",
+        )
+        .yuzen_gosterge;
+        assert_eq!(
+            (gecerli.yoklama_ms, gecerli.fps_yenileme_ms, gecerli.grafik_sn),
+            (250, 10_000, 15)
+        );
+
+        let ust_sinir = Ayar::metinden(
+            "yuzen_gosterge: {yoklama_ms: 5000, fps_yenileme_ms: 500, grafik_sn: 600}",
+        )
+        .yuzen_gosterge;
+        assert_eq!(
+            (ust_sinir.yoklama_ms, ust_sinir.fps_yenileme_ms, ust_sinir.grafik_sn),
+            (5000, 500, 600)
+        );
+
+        let aralik_disi = Ayar::metinden(
+            "yuzen_gosterge: {yoklama_ms: 249, fps_yenileme_ms: 10001, grafik_sn: 14}",
+        )
+        .yuzen_gosterge;
+        assert_eq!(aralik_disi, v);
+
+        let aralik_disi_ust = Ayar::metinden(
+            "yuzen_gosterge: {yoklama_ms: 5001, fps_yenileme_ms: 499, grafik_sn: 601}",
+        )
+        .yuzen_gosterge;
+        assert_eq!(aralik_disi_ust, v);
+
+        for bozuk in [
+            "yuzen_gosterge: {yoklama_ms: -1, fps_yenileme_ms: '1000', grafik_sn: true}",
+            "yuzen_gosterge: {yoklama_ms: 1.5, fps_yenileme_ms: [1000], grafik_sn: null}",
+            "yuzen_gosterge: [1, 2, 3]",
+        ] {
+            assert_eq!(Ayar::metinden(bozuk).yuzen_gosterge, v, "{bozuk}");
+        }
     }
 
     #[test]

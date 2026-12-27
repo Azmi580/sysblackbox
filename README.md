@@ -27,6 +27,7 @@ measurements behind it. If the evidence is not enough, it says so instead of gue
 - Disk health (bad sectors on SATA drives) and battery wear
 - Docker and Podman containers, view only
 - Usage and temperature in the top bar
+- Floating overlay (`sysblackbox --mini`): small always-on-top window for CPU, GPU, RAM and live FPS
 
 **Take action**
 - Search, sort and end processes; see how long each one waits for the processor
@@ -62,7 +63,7 @@ The 20.04 package has **no window**, because Ubuntu 20.04 does not include GTK 4
 the top bar and the current values in its menu.
 
 Open **sysblackbox** from the application menu. It does not start at login by default; turn on **Start at login**
-in the top bar icon's menu if you want it.
+in the top bar icon's menu if you want it. Open the floating overlay from the menu or with `sysblackbox --mini`.
 
 <details>
 <summary>Uninstall</summary>

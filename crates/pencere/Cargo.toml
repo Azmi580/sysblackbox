@@ -9,8 +9,12 @@ ortak = { path = "../ortak" }
 kaynaklar = { path = "../kaynaklar", features = ["dbus"] }
 robotik = { path = "../robotik" }
 oyun = { path = "../oyun" }
+serde.workspace = true
 serde_json.workspace = true
+serde_yaml_ng.workspace = true
 rustix = { version = "1", features = ["process", "param"] }
 # GTK 4.6 ve libadwaita 1.1 (Ubuntu 22.04) ile sınırlı; yükseltme.
 gtk = { package = "gtk4", version = "0.9", features = ["v4_6"] }
+gdk4-x11 = "0.9"
+x11rb = "0.13"
 adw = { package = "libadwaita", version = "0.7", features = ["v1_1"] }

@@ -10,6 +10,7 @@ mod islem;
 mod kara_kutu;
 mod kenar;
 mod konteyner;
+mod mini;
 mod oyun_durum;
 mod oyun_modu;
 mod pencere;
@@ -29,14 +30,17 @@ use crate::veri::DemoKipi;
 
 pub(crate) const UYGULAMA_KIMLIGI: &str = "io.github.azmi580.sysblackbox";
 const DEMO_UYGULAMA_KIMLIGI: &str = "io.github.azmi580.sysblackbox.Demo";
+const MINI_UYGULAMA_KIMLIGI: &str = "io.github.azmi580.sysblackbox.Mini";
+const MINI_DEMO_UYGULAMA_KIMLIGI: &str = "io.github.azmi580.sysblackbox.MiniDemo";
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Secenekler {
     pub demo: DemoKipi,
+    pub mini: bool,
     pub baslangic_sayfasi: Option<String>,
 }
 
-/// Komut satırı bağımsız değişkenlerinden `--demo`, `--demo-sorun` ve `--sayfa` seçeneklerini ayrıştırır.
+/// Komut satırı bağımsız değişkenlerinden `--demo`, `--demo-sorun`, `--mini` ve `--sayfa` seçeneklerini ayrıştırır.
 pub fn secenekleri_ayristir<I, S>(argumanlar: I) -> Secenekler
 where
     I: IntoIterator<Item = S>,
@@ -53,6 +57,8 @@ where
             if !matches!(sonuc.demo, DemoKipi::Sorun) {
                 sonuc.demo = DemoKipi::Normal;
             }
+        } else if s == "--mini" {
+            sonuc.mini = true;
         } else if s == "--sayfa" {
             if let Some(deger) = it.next() {
                 let temiz = deger.as_ref().trim();
@@ -73,14 +79,23 @@ where
 
 fn main() -> glib::ExitCode {
     let secenekler = secenekleri_ayristir(std::env::args());
+    let bizim_gsk_renderer = if secenekler.mini && std::env::var_os("GSK_RENDERER").is_none() {
+        // Küçük yüzen pencerede GL bağlamı boşa bellek harcamasın diye Cairo seçilir.
+        std::env::set_var("GSK_RENDERER", "cairo");
+        true
+    } else {
+        false
+    };
+
     let dil_secimi = gorunum::dil_yukle();
     let dil = dil_secimi.coz();
     let m = metin(dil);
 
-    let uygulama_kimligi = if secenekler.demo.etkin() {
-        DEMO_UYGULAMA_KIMLIGI
-    } else {
-        UYGULAMA_KIMLIGI
+    let uygulama_kimligi = match (secenekler.mini, secenekler.demo.etkin()) {
+        (true, true) => MINI_DEMO_UYGULAMA_KIMLIGI,
+        (true, false) => MINI_UYGULAMA_KIMLIGI,
+        (false, true) => DEMO_UYGULAMA_KIMLIGI,
+        (false, false) => UYGULAMA_KIMLIGI,
     };
 
     let uygulama = adw::Application::builder()
@@ -105,6 +120,14 @@ fn main() -> glib::ExitCode {
         None,
     );
     uygulama.add_main_option(
+        "mini",
+        glib::Char::from(0),
+        glib::OptionFlags::NONE,
+        glib::OptionArg::None,
+        m.cli_mini_aciklama,
+        None,
+    );
+    uygulama.add_main_option(
         "sayfa",
         glib::Char::try_from('\0').unwrap(),
         glib::OptionFlags::NONE,
@@ -119,13 +142,17 @@ fn main() -> glib::ExitCode {
             return;
         }
         pencere::css_yukle();
-        pencere::kur(
-            app,
-            secenekler.demo,
-            dil_secimi,
-            dil,
-            secenekler.baslangic_sayfasi.as_deref(),
-        );
+        if secenekler.mini {
+            mini::kur(app, secenekler.demo, dil, bizim_gsk_renderer);
+        } else {
+            pencere::kur(
+                app,
+                secenekler.demo,
+                dil_secimi,
+                dil,
+                secenekler.baslangic_sayfasi.as_deref(),
+            );
+        }
     });
 
     let kod = uygulama.run();
@@ -144,6 +171,7 @@ mod testler {
             s1,
             Secenekler {
                 demo: DemoKipi::Yok,
+                mini: false,
                 baslangic_sayfasi: Some("disk".to_owned()),
             }
         );
@@ -153,6 +181,7 @@ mod testler {
             s2,
             Secenekler {
                 demo: DemoKipi::Normal,
+                mini: false,
                 baslangic_sayfasi: Some("islemler".to_owned()),
             }
         );
@@ -168,6 +197,7 @@ mod testler {
             s5,
             Secenekler {
                 demo: DemoKipi::Sorun,
+                mini: false,
                 baslangic_sayfasi: None,
             }
         );
@@ -178,6 +208,50 @@ mod testler {
             s6,
             Secenekler {
                 demo: DemoKipi::Sorun,
+                mini: false,
+                baslangic_sayfasi: Some("ozet".to_owned()),
+            }
+        );
+    }
+
+    #[test]
+    fn mini_secenekleri_ayristirilir() {
+        let s1 = secenekleri_ayristir(["sysblackbox", "--mini"]);
+        assert_eq!(
+            s1,
+            Secenekler {
+                demo: DemoKipi::Yok,
+                mini: true,
+                baslangic_sayfasi: None,
+            }
+        );
+
+        let s2 = secenekleri_ayristir(["sysblackbox", "--mini", "--demo"]);
+        assert_eq!(
+            s2,
+            Secenekler {
+                demo: DemoKipi::Normal,
+                mini: true,
+                baslangic_sayfasi: None,
+            }
+        );
+
+        let s3 = secenekleri_ayristir(["sysblackbox", "--mini", "--demo-sorun"]);
+        assert_eq!(
+            s3,
+            Secenekler {
+                demo: DemoKipi::Sorun,
+                mini: true,
+                baslangic_sayfasi: None,
+            }
+        );
+
+        let s4 = secenekleri_ayristir(["sysblackbox", "--mini", "--sayfa=ozet"]);
+        assert_eq!(
+            s4,
+            Secenekler {
+                demo: DemoKipi::Yok,
+                mini: true,
                 baslangic_sayfasi: Some("ozet".to_owned()),
             }
         );

@@ -170,8 +170,15 @@ Kullanıcı profili elle değiştirirse oyun modu biter. Gerçek serviste henüz
 
 ### 21. Yüzen gösterge
 
-Pencere programının küçük bir kipi (`--mini`): CPU, GPU, RAM, varsa FPS. X11'de hep üstte tutulabilir.
-Wayland uygulamaların kendini üste sabitlemesine izin vermez; orada kullanıcı pencere menüsünden seçer.
+- `--mini` kipi ayrı `application_id` ile ayrı süreç olarak çalışır; ana pencereden bağımsız açık kalır.
+- Çerçevesiz küçük pencere iki boyda çalışır: normal (satır satır, mini grafikli) ve küçük (tek satır, grafiksiz);
+  CPU, varsa GPU, RAM ve canlı MangoHud kaydı varsa FPS gösterir.
+- Kendi ayarını `mini.yaml` (konum, boy, saydamlık), zamanlamaları `ayar.yaml` (`yuzen_gosterge`) içinde tutar;
+  tema ve palet değişimlerini `gorunum.yaml` üzerinden canlı izler.
+- Küçük pencerede GL bağlamı bellek harcamasın diye kullanıcı aksini vermedikçe `GSK_RENDERER=cairo` seçilir;
+  paneli açarken bu değişken çocuğa aktarılmaz.
+- X11'de `gdk4-x11` ve saf Rust `x11rb` ile `_NET_WM_STATE_ABOVE` üstte tutma ve ekran içi konum geri yükleme
+  yapılır; Wayland'da pencere kendini üste sabitleyemez, sağ tık menüsünde pencere menüsü notu gösterilir.
 
 ### 22. Disk sağlığı ve pil yıpranması
 

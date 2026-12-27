@@ -155,7 +155,7 @@ pub fn tema_uygula(tema: Tema) {
     adw::StyleManager::default().set_color_scheme(renk_semasi);
 }
 
-/// Başlık çubuğundaki görünüm menüsü düğmesini oluşturur (Tema, Palet, Dil ve Sistem raporu).
+/// Başlık çubuğundaki görünüm menüsü düğmesini oluşturur (Tema, Palet, Dil, Sistem raporu ve Yüzen gösterge).
 pub fn menu_dugmesi_kur(
     baslangic: Gorunum,
     baslangic_dil: DilSecimi,
@@ -164,6 +164,7 @@ pub fn menu_dugmesi_kur(
     degisti: Rc<dyn Fn(Gorunum)>,
     bildir: Rc<dyn Fn(&str)>,
     rapor_ac: Rc<dyn Fn()>,
+    mini_ac: Rc<dyn Fn()>,
 ) -> gtk::MenuButton {
     let m = metin(etkin_dil);
     let secili = Rc::new(Cell::new(baslangic));
@@ -364,6 +365,10 @@ pub fn menu_dugmesi_kur(
     rapor_dugme.add_css_class("flat");
     icerik.append(&rapor_dugme);
 
+    let mini_dugme = gtk::Button::with_label(m.menu_yuzen_gosterge);
+    mini_dugme.add_css_class("flat");
+    icerik.append(&mini_dugme);
+
     let popover = gtk::Popover::new();
     popover.set_child(Some(&icerik));
     {
@@ -371,6 +376,13 @@ pub fn menu_dugmesi_kur(
         rapor_dugme.connect_clicked(move |_| {
             p.popdown();
             rapor_ac();
+        });
+    }
+    {
+        let p = popover.clone();
+        mini_dugme.connect_clicked(move |_| {
+            p.popdown();
+            mini_ac();
         });
     }
     {
