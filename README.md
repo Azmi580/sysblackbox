@@ -7,7 +7,7 @@
 [![Ubuntu 20.04 | 22.04 | 24.04 | 26.04](https://img.shields.io/badge/Ubuntu-20.04%20%7C%2022.04%20%7C%2024.04%20%7C%2026.04-E95420?logo=ubuntu&logoColor=white)](#install)
 [![Rust](https://img.shields.io/badge/Rust-1.85%2B-B7410E?logo=rust&logoColor=white)](Cargo.toml)
 ![GTK 4](https://img.shields.io/badge/GTK-4-4A86CF?logo=gtk&logoColor=white)
-[![ROS: Noetic | Humble | Jazzy | Lyrical](https://img.shields.io/badge/ROS-Noetic%20%7C%20Humble%20%7C%20Jazzy%20%7C%20Lyrical-22314E?logo=ros&logoColor=white)](#ros)
+[![ROS: Noetic | Foxy – Lyrical](https://img.shields.io/badge/ROS-Noetic%20%7C%20Foxy%20%E2%80%93%20Lyrical-22314E?logo=ros&logoColor=white)](#ros)
 [![No telemetry](https://img.shields.io/badge/telemetry-none-2EA44F)](#privacy)
 
 [Türkçe](README.tr.md) · Developed by **Azmi Öztaş** · [GPL-3.0-or-later](LICENSE)
@@ -112,11 +112,19 @@ value, so do not install it on a computer shared with people you do not trust.
 
 ## ROS
 
-| | Noetic | Humble | Jazzy | Lyrical |
-|---|---|---|---|---|
-| Live test of the bridge in a container | passed | passed | passed | passed |
-| Same test with the installed package | passed | passed | passed | passed |
+| ROS | Ubuntu | Live test of the bridge in a container | Same test with the installed package |
+|---|---|---|---|
+| Noetic (ROS 1) | 20.04 | passed | passed |
+| Foxy | 20.04 | passed | not tested |
+| Galactic | 20.04 | passed | not tested |
+| Humble | 22.04 | passed | passed |
+| Iron | 22.04 | passed | not tested |
+| Jazzy | 24.04 | passed | passed |
+| Kilted | 24.04 | passed | not tested |
+| Lyrical | 26.04 | passed | passed |
+| Rolling | 26.04 | passed | not tested |
 
+- If several are installed, the newest ROS 2 is used. To choose another, set `ros_dagitimi` (see [Settings](#settings)).
 - It only observes: no publishing, service calls or parameter changes.
 - Measuring a topic means subscribing to it. You choose which ones, up to 8.
 - Ubuntu 20.04 has no window, so there you can record ROS data but not view it.
@@ -135,6 +143,7 @@ kara_kutu:                 # black box
   ros_kaydi: false         # true: also record ROS; the bridge then runs for the whole session
   ros_topicleri: ["/scan"] # topics to record, up to 8
   ros_domain_id: 0         # ROS 2 only; set it here if you set it in .bashrc
+  ros_dagitimi:            # e.g. noetic: which ROS to use if several are installed; keep it on its own line
 bildirim:
   acik: false              # true: notify about long-lasting problems
 ```

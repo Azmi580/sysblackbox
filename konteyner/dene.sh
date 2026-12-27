@@ -3,6 +3,7 @@
 #
 #   konteyner/dene.sh                    hepsi, sırayla
 #   konteyner/dene.sh 24.04 jazzy        yalnız seçilenler
+#   konteyner/dene.sh foxy galactic iron kilted rolling   varsayılan listede olmayan ROS'lar
 #   konteyner/dene.sh tek-paket          22.04'te üretilmiş .deb'i üç Ubuntu'da da dener (önce 22.04 koşmalı)
 #   konteyner/dene.sh yukseltme          20.04 paketi kuruluyken ana pakete geçer (önce 20.04 ve 22.04)
 #   konteyner/dene.sh kurulu-kopru       sysblackbox-ros'u dört ROS'a kurup dener (önce 20.04 ve 22.04);
@@ -19,7 +20,7 @@ CEKIRDEK=${CEKIRDEK:-0,1}
 ON=sysblackbox-deneme
 
 case ${1:-} in
-    -h | --help) sed -n '2,13s/^# \{0,1\}//p' "${BASH_SOURCE[0]}"; exit 0 ;;
+    -h | --help) sed -n '2,14s/^# \{0,1\}//p' "${BASH_SOURCE[0]}"; exit 0 ;;
     --temizle)
         podman ps -aq --filter "name=^$ON-" | xargs -r podman rm -f
         podman images -q "localhost/$ON" | sort -u | xargs -r podman rmi -f
@@ -113,7 +114,7 @@ for s in "$@"; do
         yukseltme) yukseltme_dene ;;
         kurulu-kopru) for r in noetic humble jazzy lyrical; do echo "-- $r"; kopru_dene "$r"; done ;;
         kurulu-*) kopru_dene "${s#kurulu-}" ;;
-        humble | jazzy | lyrical | noetic)
+        foxy | galactic | humble | iron | jazzy | kilted | lyrical | rolling | noetic)
             kur "$s" ros.Containerfile "DAGITIM=$s" || continue
             calistir "$s" ros "localhost/$ON:$s" ros-dene.sh --network=none ;;
         *) echo "bilinmeyen sistem: $s" >&2 ;;

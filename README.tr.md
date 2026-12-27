@@ -7,7 +7,7 @@
 [![Ubuntu 20.04 | 22.04 | 24.04 | 26.04](https://img.shields.io/badge/Ubuntu-20.04%20%7C%2022.04%20%7C%2024.04%20%7C%2026.04-E95420?logo=ubuntu&logoColor=white)](#kurulum)
 [![Rust](https://img.shields.io/badge/Rust-1.85%2B-B7410E?logo=rust&logoColor=white)](Cargo.toml)
 ![GTK 4](https://img.shields.io/badge/GTK-4-4A86CF?logo=gtk&logoColor=white)
-[![ROS: Noetic | Humble | Jazzy | Lyrical](https://img.shields.io/badge/ROS-Noetic%20%7C%20Humble%20%7C%20Jazzy%20%7C%20Lyrical-22314E?logo=ros&logoColor=white)](#ros)
+[![ROS: Noetic | Foxy – Lyrical](https://img.shields.io/badge/ROS-Noetic%20%7C%20Foxy%20%E2%80%93%20Lyrical-22314E?logo=ros&logoColor=white)](#ros)
 [![Telemetri yok](https://img.shields.io/badge/telemetri-yok-2EA44F)](#gizlilik)
 
 [English](README.md) · **Azmi Öztaş** tarafından geliştirilmiştir · [GPL-3.0-or-later](LICENSE)
@@ -113,11 +113,19 @@ görebilir; güvenmediğin kişilerle paylaştığın bilgisayara kurma.
 
 ## ROS
 
-| | Noetic | Humble | Jazzy | Lyrical |
-|---|---|---|---|---|
-| Köprünün konteynerde canlı denemesi | geçti | geçti | geçti | geçti |
-| Aynı deneme, kurulu paketle | geçti | geçti | geçti | geçti |
+| ROS | Ubuntu | Köprünün konteynerde canlı denemesi | Aynı deneme, kurulu paketle |
+|---|---|---|---|
+| Noetic (ROS 1) | 20.04 | geçti | geçti |
+| Foxy | 20.04 | geçti | denenmedi |
+| Galactic | 20.04 | geçti | denenmedi |
+| Humble | 22.04 | geçti | geçti |
+| Iron | 22.04 | geçti | denenmedi |
+| Jazzy | 24.04 | geçti | geçti |
+| Kilted | 24.04 | geçti | denenmedi |
+| Lyrical | 26.04 | geçti | geçti |
+| Rolling | 26.04 | geçti | denenmedi |
 
+- Birden çoğu kuruluysa en yeni ROS 2 kullanılır. Başkasını seçmek için `ros_dagitimi` yaz (bkz. [Ayarlar](#ayarlar)).
 - Yalnız izler: yayın yapmaz, servis çağırmaz, parametre değiştirmez.
 - Bir topic'i ölçmek için ona abone olur. Hangileri olduğunu sen seçersin, en çok 8.
 - Ubuntu 20.04'te pencere olmadığından ROS verisi kaydedilebilir ama görüntülenemez.
@@ -136,6 +144,7 @@ kara_kutu:
   ros_kaydi: false         # true: ROS da kaydedilir; köprü oturum boyunca çalışır
   ros_topicleri: ["/scan"] # kaydedilecek topic'ler, en çok 8
   ros_domain_id: 0         # yalnız ROS 2; .bashrc'de veriyorsan buraya da yaz
+  ros_dagitimi:            # ör. noetic: birden çok ROS kuruluysa hangisi kullanılsın; tek başına bir satırda durmalı
 bildirim:
   acik: false              # true: uzun süren sorunlar haber verilir
 ```

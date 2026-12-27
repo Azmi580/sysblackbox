@@ -5,7 +5,7 @@ Rootless podman 3.4.4 ile, resmi `ubuntu` ve `ros` imajlarında, 27 Aralık 2026
 
 - `d7324e0`: Ubuntu bölümünün tamamı, 20.04 paketi, yükseltme, kurulu köprü. Paketler, bu commit'in üstüne yalnız
   `paketleme/` ve `konteyner/` değişiklikleri (tek klasör, SHA256SUMS, lintian açıklaması) eklenerek üretildi.
-- `91e8f33`: ROS bölümündeki kaynaktan denemeler.
+- `edf3662` üstüne `ros/`, `ros1/testler` ve `konteyner/` değişiklikleri: ROS bölümündeki kaynaktan denemeler.
 
 Yinelemek için: `konteyner/dene.sh` (hepsi), `konteyner/dene.sh 24.04 jazzy` (seçerek),
 `COMMIT=HEAD konteyner/dene.sh` (yarım kalmış değişiklikler karışmadan).
@@ -73,14 +73,33 @@ Pencereyi 20.04'e getirmek için seçenekler; hiçbiri denenmedi:
 
 Köprü kaynak klasöründen, konteynerler ağsız.
 
-| Madde | Humble | Jazzy | Lyrical | Noetic |
-|---|---|---|---|---|
-| Python | 3.10 | 3.12 | 3.14 | 3.8 |
-| Birim testleri | geçti | geçti | geçti | geçti |
-| Canlı test, Fast DDS | geçti | geçti | geçti | ROS 1 |
-| Canlı test, CycloneDDS | geçti | geçti | geçti | ROS 1 |
-| Canlı testler, roscore (`ros1/`) | ROS 2 | ROS 2 | ROS 2 | geçti |
-| `ros/baslat.sh` dağıtımı kendisi buluyor | geçti | geçti | geçti | geçti |
+| ROS | Ubuntu | Python | Birim testleri | Canlı, Fast DDS | Canlı, CycloneDDS | Canlı, roscore (`ros1/`) | `ros/baslat.sh` ROS'u kendisi buluyor |
+|---|---|---|---|---|---|---|---|
+| Noetic | 20.04 | 3.8 | geçti | ROS 1 | ROS 1 | geçti | geçti |
+| Foxy | 20.04 | 3.8 | geçti | geçti | geçti | ROS 2 | geçti |
+| Galactic | 20.04 | 3.8 | geçti | geçti | geçti | ROS 2 | geçti |
+| Humble | 22.04 | 3.10 | geçti | geçti | geçti | ROS 2 | geçti |
+| Iron | 22.04 | 3.10 | geçti | geçti | geçti | ROS 2 | geçti |
+| Jazzy | 24.04 | 3.12 | geçti | geçti | geçti | ROS 2 | geçti |
+| Kilted | 24.04 | 3.12 | geçti | geçti | geçti | ROS 2 | geçti |
+| Lyrical | 26.04 | 3.14 | geçti | geçti | geçti | ROS 2 | geçti |
+| Rolling | 26.04 | 3.14 | geçti | geçti | geçti | ROS 2 | geçti |
+
+Humble, ana makinede de iki DDS ile geçti. Ubuntu sürümleri imajların kendisinden okundu. Foxy, Galactic, Iron ve
+Kilted'ın desteği bitti ([REP-2000](https://ros.org/reps/rep-2000.html)).
+
+### Noetic ve Foxy birlikte
+
+Foxy imajına Noetic imajının `/opt/ros/noetic` klasörü eklenerek denendi (bir kerelik deneme, `dene.sh` içinde yok).
+
+| Durum | Seçilen |
+|---|---|
+| Hiçbir ortam yüklü değil | Foxy |
+| Yalnız `ROS_DISTRO=noetic` verilmiş | Noetic |
+| Noetic ortamı yüklü | Noetic |
+| Foxy ortamı yüklü | Foxy |
+| Foxy yüklü, ayarda `ros_dagitimi: noetic` | Noetic |
+| Noetic yüklü, ayarda `ros_dagitimi: foxy` | Foxy |
 
 ### Kurulu köprü
 
@@ -93,7 +112,7 @@ Köprü kaynak klasöründen, konteynerler ağsız.
 | Canlı test (ROS 2'de Fast DDS) | geçti (3 senaryo) | geçti | geçti | geçti |
 | Kaldırınca sistemde kalan dosya | yok | yok | yok | yok |
 
-Aynı makinede birden çok ROS dağıtımı kurulu durum denenmedi.
+Kurulu paket Foxy, Galactic, Iron, Kilted ve Rolling'de denenmedi.
 
 ## Konteyner sayfası
 

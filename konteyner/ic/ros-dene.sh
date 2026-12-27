@@ -12,6 +12,7 @@ if [[ $dagitim == noetic ]]; then
     adim "ros1 köprüsü testleri" ros1 ortamla timeout 300 /tmp/k/ros1/testler/calistir.sh
 else
     adim "birim testleri" birim ortamla /usr/bin/python3 /tmp/k/ros/testler/test_birim.py
+    adim "dayanıklılık testleri" dayaniklilik ortamla /usr/bin/python3 /tmp/k/ros/testler/test_dayaniklilik.py
     # İki DDS art arda; aynı anda koşmak 2 çekirdekte zamanlamayı bozar.
     for d in fastrtps cyclonedds; do
         adim "canlı test $d" "canli-$d" ortamla TEST_DOMAIN=87 RMW_IMPLEMENTATION=rmw_${d}_cpp \
