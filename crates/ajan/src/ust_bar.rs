@@ -416,6 +416,13 @@ impl Kayit {
     }
 }
 
+/// Tutamaç kapatılmadan bırakılmaz: ksni 0.3.9, tutamacı kalmayan ögenin veri yolu da kapanınca panikler.
+impl Drop for Kayit {
+    fn drop(&mut self) {
+        self.birak();
+    }
+}
+
 fn dongu(metin: &'static Metin, ajan: &Path, al: &Receiver<Gorunum>) {
     // İlk ölçüm gelmeden kaydolunmaz; üst barda boş öge görünmez.
     let Ok(mut g) = al.recv() else { return };

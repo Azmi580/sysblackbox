@@ -2,6 +2,9 @@
 //! değerleri göstermeli.
 //! Kendi veri yolunu kurar; kullanıcının oturumuna dokunmaz.
 
+use std::fs::File;
+use std::io::{BufRead, BufReader};
+use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
@@ -94,15 +97,24 @@ fn veri_yolu_olup_donunce_ogeler_yeniden_kaydolur() {
         .env("XDG_RUNTIME_DIR", &g.0)
         .env("XDG_STATE_HOME", &g.0)
         .env("XDG_CONFIG_HOME", &g.0)
-        .stderr(Stdio::null())
+        .stderr(File::create(g.0.join("hata")).unwrap())
         .spawn();
-    let _ajan = Surec(ajan.unwrap());
+    let mut ajan = Surec(ajan.unwrap());
     let islemci = |o: &[String]| o.iter().any(|k| k == "sysblackbox-cpu");
     bekle("ilk kayıt", || Some(ogeler(&adres)).filter(|o| islemci(o)));
 
     drop(yol);
+    let hata = || std::fs::read_to_string(g.0.join("hata")).unwrap();
+    bekle("kopmanın anlaşılması", || hata().contains("bağlantısı koptu").then_some(()));
+    // Yol yokken de ölçüm sürer: soketten yeni satır akar.
+    let soket = UnixStream::connect(g.0.join("sysblackbox/ajan.sock")).unwrap();
+    soket.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
+    let zamanlar: Vec<String> = BufReader::new(soket).lines().take(3).map(|s| s.unwrap()).collect();
+    assert!(zamanlar.len() == 3 && zamanlar[1] != zamanlar[2]);
     let _yeni_yol = veri_yolu(&g.0).unwrap();
     bekle("yeniden kayıt", || Some(ogeler(&adres)).filter(|o| islemci(o)));
+    assert!(ajan.0.try_wait().unwrap().is_none());
+    assert!(!hata().contains("panicked"), "{}", hata());
 }
 
 #[test]
@@ -147,4 +159,37 @@ fn pencere_yokken_menu_degerleri_gosterir() {
     std::fs::write(g.0.join("sysblackbox"), "").unwrap();
     let m = menu();
     assert!(m.contains("Open panel") && !m.contains("Memory: usage "), "{m}");
+}
+
+/// Oturum kapanışı: veri yolu ile ajan aynı anda kapanır. ksni, tutamacı kapatılmadan bırakılan ögede
+/// veri yolu da gitmişse panikler; ajan ögelerini önce kapatmalı.
+#[test]
+fn veri_yoluyla_birlikte_kapanirken_paniklemez() {
+    for (tur, once_yol) in [true, false, true, false, true, false].into_iter().enumerate() {
+        let g = Gecici(std::env::temp_dir().join(format!("sysblackbox-kapanis-{}-{tur}", std::process::id())));
+        std::fs::create_dir(&g.0).unwrap();
+        let Some(yol) = veri_yolu(&g.0) else {
+            eprintln!("dbus-daemon yok, deneme atlandı");
+            return;
+        };
+        let adres = format!("unix:path={}", g.0.join("yol").display());
+        let ajan = Command::new(env!("CARGO_BIN_EXE_sysblackbox-agent"))
+            .env("DBUS_SESSION_BUS_ADDRESS", &adres)
+            .envs(["XDG_RUNTIME_DIR", "XDG_STATE_HOME", "XDG_CONFIG_HOME"].map(|a| (a, &g.0)))
+            .stderr(File::create(g.0.join("hata")).unwrap())
+            .spawn();
+        let mut ajan = Surec(ajan.unwrap());
+        bekle("kayıt", || ogeler(&adres).iter().any(|k| k == "sysblackbox-cpu").then_some(()));
+        let kapat = || Command::new("kill").args(["-TERM", &ajan.0.id().to_string()]).status().unwrap();
+        if once_yol {
+            drop(yol);
+            kapat();
+        } else {
+            kapat();
+            drop(yol);
+        }
+        let durum = ajan.0.wait().unwrap();
+        let hata = std::fs::read_to_string(g.0.join("hata")).unwrap();
+        assert!(durum.success() && !hata.contains("panicked"), "yol önce: {once_yol}, {durum}\n{hata}");
+    }
 }
