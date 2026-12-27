@@ -37,7 +37,8 @@ Kanıt yetmiyorsa tahmin yürütmez, bunu yazar.
 
 **ROS** (isteğe bağlı paket): node'lar, topic hızı, sapma ve mesaj yaşı. Bkz. [ROS](#ros).
 
-**Yazılıyor:** MangoHud ile FPS grafiği ve oturum sonu raporu sunan oyun sayfası.
+**Oyun** (deneysel): MangoHud 0.6.9 ve üstüyle FPS grafiği, %1 low, takılmalar ve oturum sonu raporu. Yalnız MangoHud
+ile başlatılan oyunlarda çalışır; gerçek bir oyunla henüz denenmedi.
 
 Türkçe ve İngilizce, açık ve koyu tema, biri renk körü dostu birkaç grafik paleti. Sende olmayan donanımın sayfası
 gizlenir ya da olmadığını yazar.

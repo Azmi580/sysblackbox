@@ -36,7 +36,8 @@ measurements behind it. If the evidence is not enough, it says so instead of gue
 
 **ROS** (optional package): nodes, topic rates, jitter and message age. See [ROS](#ros).
 
-**In progress:** game page with an FPS chart and a report after each session, using MangoHud.
+**Games** (experimental): FPS chart, 1% low, stutters and a report after each session, using MangoHud 0.6.9 or newer.
+Works only for games started with MangoHud; not yet tested with a real game.
 
 English and Turkish, light and dark themes, several chart palettes including a color-blind friendly one.
 Pages for hardware you do not have stay hidden or say so.

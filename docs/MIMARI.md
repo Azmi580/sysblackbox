@@ -1,7 +1,7 @@
 # sysblackbox: Mimari
 
 Bilgisayarın neden yavaşladığını söyleyen görev yöneticisi. Ubuntu 22.04 için hafif ve açık kaynak.
-Durum: onaylandı (2026-12-26), 1. ve 2. aşama yazılıyor. Güvenlik kuralları: [GUVENLIK.md](GUVENLIK.md).
+Durum: 0.1 adayı (2026-12-27); robotik, oyun ve watt parçaları da yazıldı, gerçek donanım denemeleri bekliyor. Güvenlik kuralları: [GUVENLIK.md](GUVENLIK.md).
 
 ## Hedefler
 
