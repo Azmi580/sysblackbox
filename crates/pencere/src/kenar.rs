@@ -54,6 +54,7 @@ impl KenarCubugu {
             for sayfa in sayfalar.iter().filter(|s| s.grup() == grup) {
                 let kimlik = sayfa.kimlik();
                 let (satir, deger, grafik) = satir_kur(sayfa.as_ref());
+                satir.set_visible(sayfa.kullanilabilir(None));
                 liste.append(&satir);
                 satirlar.insert(
                     kimlik,
@@ -97,11 +98,15 @@ impl KenarCubugu {
         }
     }
 
-    /// Bir sayfanın görünürlüğünü günceller ve boş grup başlıklarını gizler.
+    /// Bir sayfanın görünürlüğünü günceller; değişiklik yoksa grup başlıklarını yeniden hesaplamaz.
     pub fn gorunurluk_ayarla(&self, kimlik: &str, gorunur: bool) {
-        if let Some(b) = self.satirlar.get(kimlik) {
-            b.satir.set_visible(gorunur);
+        let Some(b) = self.satirlar.get(kimlik) else {
+            return;
+        };
+        if b.satir.is_visible() == gorunur {
+            return;
         }
+        b.satir.set_visible(gorunur);
         self.grup_basliklarini_yenile();
     }
 

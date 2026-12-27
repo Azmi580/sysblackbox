@@ -14,11 +14,12 @@ use gtk::{gdk, glib};
 
 use ortak::ayar::Ayar;
 use ortak::metin::{metin, Dil, DilSecimi};
-use ortak::olcum::{AjanOlcumu, Olcum};
+use ortak::olcum::AjanSatiri;
 
 use crate::gecmis::Gecmis;
 use crate::gorunum;
 use crate::kenar::KenarCubugu;
+use crate::rapor::RaporYoneticisi;
 use crate::sayfalar::{sayfalari_kur, CizimBaglami, Sayfa, SayfaBaglami};
 use crate::teshis_durum::TeshisTamponu;
 use crate::veri::{self, DemoKipi, VeriOlayi};
@@ -29,7 +30,7 @@ struct PencereDurumu {
     ayar: Ayar,
     sayfalar: Vec<Box<dyn Sayfa>>,
     aktif_indeks: usize,
-    son_olcum: Option<Olcum>,
+    son_satir: Option<AjanSatiri>,
     bagli: bool,
     yigin: gtk::Stack,
     icerik_baslik: adw::WindowTitle,
@@ -41,23 +42,26 @@ struct PencereDurumu {
 }
 
 impl PencereDurumu {
-    /// Gelen ölçümü geçmişe ve teşhis tamponuna kaydeder (arayüzü çizmeden).
-    fn tampona_kaydet(&mut self, ajan_olcum: AjanOlcumu) -> Olcum {
-        self.gecmis.borrow_mut().kaydet(&ajan_olcum.olcum);
-        let olcum = ajan_olcum.olcum.clone();
-        self.teshis_tamponu.borrow_mut().ekle(ajan_olcum);
-        olcum
+    /// Gelen ajan satırını geçmişe ve teşhis tamponuna kaydeder (arayüzü çizmeden).
+    fn tampona_kaydet(&mut self, satir: AjanSatiri) -> AjanSatiri {
+        if let Ok(mut g) = self.gecmis.try_borrow_mut() {
+            g.kaydet_satir(&satir);
+        }
+        if let Ok(mut t) = self.teshis_tamponu.try_borrow_mut() {
+            t.ekle(satir.ajan.clone());
+        }
+        satir
     }
 
-    fn olcum_yansit(&mut self, olcum: Olcum) {
+    fn olcum_yansit(&mut self, satir: AjanSatiri) {
         self.bagli = true;
         self.bilgi_seridi.set_visible(false);
 
         // Kullanılabilirlik ve kenar özetleri
         for sayfa in &self.sayfalar {
-            let kullanilabilir = sayfa.kullanilabilir(Some(&olcum));
+            let kullanilabilir = sayfa.kullanilabilir_satirdan(Some(&satir));
             self.kenar.gorunurluk_ayarla(sayfa.kimlik(), kullanilabilir);
-            if let Some(ozet) = sayfa.kenar_ozeti(&olcum, &self.ayar) {
+            if let Some(ozet) = sayfa.kenar_ozeti_satirdan(&satir, &self.ayar) {
                 self.kenar.ozet_guncelle(sayfa.kimlik(), &ozet);
             }
         }
@@ -67,16 +71,16 @@ impl PencereDurumu {
         let aktif_uygun = self
             .sayfalar
             .get(self.aktif_indeks)
-            .is_some_and(|s| s.kullanilabilir(Some(&olcum)));
+            .is_some_and(|s| s.kullanilabilir_satirdan(Some(&satir)));
         if !aktif_uygun {
-            if let Some(yeni_idx) = self.ilk_kullanilabilir_indeks(Some(&olcum)) {
-                self.indekse_gec(yeni_idx, Some(&olcum));
+            if let Some(yeni_idx) = self.ilk_kullanilabilir_indeks(Some(&satir)) {
+                self.indekse_gec(yeni_idx, Some(&satir));
             }
         } else if let Some(aktif) = self.sayfalar.get_mut(self.aktif_indeks) {
-            aktif.guncelle(&olcum, &self.ayar);
+            aktif.guncelle_satirdan(&satir, &self.ayar);
         }
 
-        self.son_olcum = Some(olcum);
+        self.son_satir = Some(satir);
     }
 
     fn baglanti_durumu(&mut self, mesaj: &str, temizle_gerekli: bool) {
@@ -85,9 +89,13 @@ impl PencereDurumu {
         self.bilgi_seridi.set_visible(true);
 
         if temizle_gerekli {
-            self.son_olcum = None;
-            self.gecmis.borrow_mut().temizle();
-            self.teshis_tamponu.borrow_mut().temizle();
+            self.son_satir = None;
+            if let Ok(mut g) = self.gecmis.try_borrow_mut() {
+                g.temizle();
+            }
+            if let Ok(mut t) = self.teshis_tamponu.try_borrow_mut() {
+                t.temizle();
+            }
             self.kenar.olcum_ozetlerini_temizle();
             for sayfa in &mut self.sayfalar {
                 sayfa.temizle();
@@ -99,49 +107,67 @@ impl PencereDurumu {
         let Some(indeks) = self.sayfalar.iter().position(|s| s.kimlik() == kimlik) else {
             return;
         };
-        if !self.sayfalar[indeks].kullanilabilir(self.son_olcum.as_ref()) {
+        if !self.sayfalar[indeks].kullanilabilir_satirdan(self.son_satir.as_ref()) {
             return;
         }
-        let olcum_kopya = self.son_olcum.clone();
-        self.indekse_gec(indeks, olcum_kopya.as_ref());
+        let alinan = self.son_satir.take();
+        self.indekse_gec(indeks, alinan.as_ref());
+        self.son_satir = alinan;
     }
 
-    fn indekse_gec(&mut self, yeni_indeks: usize, olcum: Option<&Olcum>) {
+    fn indekse_gec(&mut self, yeni_indeks: usize, satir: Option<&AjanSatiri>) {
         if yeni_indeks >= self.sayfalar.len() {
             return;
         }
         if self.aktif_indeks != yeni_indeks {
-            if let Some(eski) = self.sayfalar.get_mut(self.aktif_indeks) {
+            let eski_bilgi = if let Some(eski) = self.sayfalar.get_mut(self.aktif_indeks) {
                 eski.gizle();
+                Some((eski.kimlik(), eski.kullanilabilir_satirdan(satir)))
+            } else {
+                None
+            };
+            if let Some((eski_kimlik, eski_gorunur)) = eski_bilgi {
+                self.kenar.gorunurluk_ayarla(eski_kimlik, eski_gorunur);
             }
             self.aktif_indeks = yeni_indeks;
         }
 
-        let (kimlik, baslik) = {
+        let (kimlik, baslik, yeni_gorunur) = {
             let aktif = &mut self.sayfalar[self.aktif_indeks];
             aktif.goster();
-            if let Some(o) = olcum {
-                aktif.guncelle(o, &self.ayar);
+            if let Some(s) = satir {
+                aktif.guncelle_satirdan(s, &self.ayar);
             } else {
                 aktif.ciz();
             }
-            (aktif.kimlik(), aktif.baslik())
+            (
+                aktif.kimlik(),
+                aktif.baslik(),
+                aktif.kullanilabilir_satirdan(satir),
+            )
         };
 
+        self.kenar.gorunurluk_ayarla(kimlik, yeni_gorunur);
         self.yigin.set_visible_child_name(kimlik);
         self.icerik_baslik.set_title(baslik);
         self.kenar.secili_goster(kimlik);
     }
 
-    fn ilk_kullanilabilir_indeks(&self, olcum: Option<&Olcum>) -> Option<usize> {
-        self.sayfalar.iter().position(|s| s.kullanilabilir(olcum))
+    fn ilk_kullanilabilir_indeks(&self, satir: Option<&AjanSatiri>) -> Option<usize> {
+        self.sayfalar
+            .iter()
+            .position(|s| s.kullanilabilir_satirdan(satir))
     }
 
     fn periyodik_sayfalari_isle(&mut self) {
+        let son_satir = self.son_satir.as_ref();
         for sayfa in &mut self.sayfalar {
+            let kimlik = sayfa.kimlik();
             if let Some(ozet) = sayfa.periyodik_isle() {
-                self.kenar.ozet_guncelle(sayfa.kimlik(), &ozet);
+                self.kenar.ozet_guncelle(kimlik, &ozet);
             }
+            self.kenar
+                .gorunurluk_ayarla(kimlik, sayfa.kullanilabilir_satirdan(son_satir));
         }
     }
 
@@ -232,9 +258,11 @@ pub fn kur(
             let kimlik_s = kimlik.to_owned();
             let h = hedef_ref.clone();
             glib::idle_add_local_once(move || {
-                let cift = h.borrow().clone();
+                let cift = h.try_borrow().ok().and_then(|o| o.clone());
                 if let Some((durum_rc, lf)) = cift {
-                    durum_rc.borrow_mut().kimlikle_sec(&kimlik_s);
+                    if let Ok(mut d) = durum_rc.try_borrow_mut() {
+                        d.kimlikle_sec(&kimlik_s);
+                    }
                     if lf.is_folded() {
                         lf.navigate(adw::NavigationDirection::Forward);
                     }
@@ -251,6 +279,7 @@ pub fn kur(
         ayar: &ayar,
         dil,
         demo: demo_etkin,
+        demo_kipi: demo,
         bildir: bildir.clone(),
         git,
     };
@@ -297,7 +326,7 @@ pub fn kur(
         .and_then(|k| {
             sayfalar
                 .iter()
-                .position(|s| s.kimlik() == k && s.kullanilabilir(None))
+                .position(|s| s.kimlik() == k && s.baslangicta_acilabilir())
         })
         .unwrap_or(0);
 
@@ -318,8 +347,9 @@ pub fn kur(
     bilgi_metni.set_hexpand(true);
     bilgi_seridi.append(&bilgi_metni);
 
-    // Sayfalar yığını
+    // Sayfalar yığını (hhomogeneous=false: geniş bir sayfa dar pencerede diğerlerini kesmez)
     let yigin = gtk::Stack::new();
+    yigin.set_hhomogeneous(false);
     yigin.set_transition_type(gtk::StackTransitionType::Crossfade);
     yigin.set_transition_duration(150);
     yigin.set_vexpand(true);
@@ -332,7 +362,7 @@ pub fn kur(
         ayar: ayar.clone(),
         sayfalar,
         aktif_indeks: baslangic_indeks,
-        son_olcum: None,
+        son_satir: None,
         bagli: false,
         yigin: yigin.clone(),
         icerik_baslik,
@@ -354,9 +384,25 @@ pub fn kur(
         let d = durum.clone();
         Rc::new(move |yeni| {
             p.set(yeni.palet);
-            d.borrow().tema_yenile();
+            if let Ok(st) = d.try_borrow() {
+                st.tema_yenile();
+            }
         })
     };
+    let rapor_yoneticisi = Rc::new(RaporYoneticisi::yeni());
+    let rapor_ac: Rc<dyn Fn()> = {
+        let yon = rapor_yoneticisi.clone();
+        let p = pencere.clone();
+        let d = durum.clone();
+        Rc::new(move || {
+            let son_olcum = d
+                .try_borrow()
+                .ok()
+                .and_then(|st| st.teshis_tamponu.try_borrow().ok().and_then(|t| t.son_olcum()));
+            yon.ac_veya_one_getir(&p, dil, demo_etkin, son_olcum);
+        })
+    };
+
     let gorunum_dugme = gorunum::menu_dugmesi_kur(
         baslangic_gorunum,
         dil_secimi,
@@ -364,6 +410,7 @@ pub fn kur(
         koyu.clone(),
         gorunum_degisti,
         bildir,
+        rapor_ac,
     );
     icerik_ust_bar.pack_end(&gorunum_dugme);
 
@@ -414,7 +461,9 @@ pub fn kur(
         let d = durum.clone();
         let lf = leaflet.clone();
         durum.borrow().kenar.secim_bagla(move |kimlik| {
-            d.borrow_mut().kimlikle_sec(kimlik);
+            if let Ok(mut st) = d.try_borrow_mut() {
+                st.kimlikle_sec(kimlik);
+            }
             if lf.is_folded() {
                 lf.navigate(adw::NavigationDirection::Forward);
             }
@@ -434,7 +483,9 @@ pub fn kur(
             } else {
                 p.remove_css_class("koyu");
             }
-            d.borrow().tema_yenile();
+            if let Ok(st) = d.try_borrow() {
+                st.tema_yenile();
+            }
         });
     }
 
@@ -447,7 +498,9 @@ pub fn kur(
         let d = durum.clone();
         pencere.connect_close_request(move |_| {
             durdur_kapat.store(true, Ordering::Relaxed);
-            d.borrow_mut().kapat();
+            if let Ok(mut st) = d.try_borrow_mut() {
+                st.kapat();
+            }
             glib::Propagation::Proceed
         });
     }
@@ -460,28 +513,30 @@ pub fn kur(
                 return glib::ControlFlow::Break;
             }
 
-            let mut durum_mut = d.borrow_mut();
-            let mut son_olcum: Option<Olcum> = None;
+            let Ok(mut durum_mut) = d.try_borrow_mut() else {
+                return glib::ControlFlow::Continue;
+            };
+            let mut son_satir: Option<AjanSatiri> = None;
             let mut son_baglanti_olayi: Option<VeriOlayi> = None;
 
             loop {
                 match rx.try_recv() {
                     Ok(VeriOlayi::TopluOlcum(yigin)) => {
                         for o in yigin {
-                            son_olcum = Some(durum_mut.tampona_kaydet(o));
+                            son_satir = Some(durum_mut.tampona_kaydet(o));
                         }
                         son_baglanti_olayi = None;
                     }
                     Ok(VeriOlayi::Olcum(o)) => {
-                        son_olcum = Some(durum_mut.tampona_kaydet(o));
+                        son_satir = Some(durum_mut.tampona_kaydet(o));
                         son_baglanti_olayi = None;
                     }
                     Ok(VeriOlayi::Baglaniliyor) => {
-                        son_olcum = None;
+                        son_satir = None;
                         son_baglanti_olayi = Some(VeriOlayi::Baglaniliyor);
                     }
                     Ok(VeriOlayi::Koptu) => {
-                        son_olcum = None;
+                        son_satir = None;
                         son_baglanti_olayi = Some(VeriOlayi::Koptu);
                     }
                     Err(std::sync::mpsc::TryRecvError::Empty) => break,
@@ -489,8 +544,8 @@ pub fn kur(
                 }
             }
 
-            if let Some(olcum) = son_olcum {
-                durum_mut.olcum_yansit(olcum);
+            if let Some(satir) = son_satir {
+                durum_mut.olcum_yansit(satir);
             } else if let Some(olay) = son_baglanti_olayi {
                 match olay {
                     VeriOlayi::Baglaniliyor => {

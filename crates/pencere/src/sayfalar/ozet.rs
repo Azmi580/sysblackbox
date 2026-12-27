@@ -28,6 +28,7 @@ use ortak::teshis::{Kanit, Olcu, Onem, Sonuc, Tur};
 
 use crate::bicim::{bayt, hiz, oran, sicaklik, sure, temiz_sonlu, watt, yuzde_tam, yuzde_tamsayi};
 use crate::grafik::{cizgi_grafik_ciz, CizgiGrafikAyar};
+use crate::oyun_modu::OyunModuKarti;
 use crate::renk::{
     durum_sinifi_uygula, Durum, RenkPaleti, DISK_MESGUL_KRITIK_YUZDE, DISK_MESGUL_UYARI_YUZDE,
     RAM_KRITIK_YUZDE, RAM_UYARI_YUZDE,
@@ -37,6 +38,7 @@ use crate::sayfalar::{
     SayfaGrubu,
 };
 use crate::teshis_durum::{ozet_durumunu_sec, OzetDurumu, TeshisTamponu, YetersizNeden};
+use crate::veri::DemoKipi;
 
 /// Teşhis neden satırının ekrana yansıyan sade görünüm verisi.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -80,6 +82,7 @@ pub struct OzetSayfasi {
     gpu_kart: KaynakKart,
     bellek_kart: KaynakKart,
     disk_kart: KaynakKart,
+    oyun_modu: OyunModuKarti,
     // Yalnız Özet görünürken ve CPU doluyken çalışan arka plan program tarayıcısı
     gorunur: Arc<AtomicBool>,
     cpu_yogun: Arc<AtomicBool>,
@@ -95,7 +98,7 @@ impl OzetSayfasi {
         baglam: CizimBaglami,
         ayar: &Ayar,
         teshis_tamponu: Rc<RefCell<TeshisTamponu>>,
-        demo: bool,
+        demo: DemoKipi,
         git: Rc<dyn Fn(&str)>,
     ) -> Self {
         let dil = baglam.dil;
@@ -214,12 +217,16 @@ impl OzetSayfasi {
         kart_izgara.insert(&disk_kart.dugme, -1);
         icerik.append(&kart_izgara);
 
+        // Oyun modu kartı (servis yoksa ya da yanıt gelmeden gizli)
+        let oyun_modu = OyunModuKarti::yeni(dil, demo);
+        icerik.append(&oyun_modu.kok);
+
         let kok = sayfa_sarici(&icerik);
 
         let gorunur = Arc::new(AtomicBool::new(false));
         let cpu_yogun = Arc::new(AtomicBool::new(false));
         let durdur = Arc::new(AtomicBool::new(false));
-        let program_rx = if demo {
+        let program_rx = if demo.etkin() {
             None
         } else {
             Some(program_tarayici_baslat(
@@ -244,6 +251,7 @@ impl OzetSayfasi {
             gpu_kart,
             bellek_kart,
             disk_kart,
+            oyun_modu,
             gorunur,
             cpu_yogun,
             durdur,
@@ -675,6 +683,7 @@ impl Sayfa for OzetSayfasi {
     }
 
     fn periyodik_isle(&mut self) -> Option<KenarOzet> {
+        self.oyun_modu.periyodik_isle();
         let mut guncel = None;
         if let Some(ref rx) = self.program_rx {
             while let Ok(liste) = rx.try_recv() {
@@ -697,6 +706,7 @@ impl Sayfa for OzetSayfasi {
         self.gorunur.store(false, Ordering::Relaxed);
         self.cpu_yogun.store(false, Ordering::Relaxed);
         self.durdur.store(true, Ordering::Relaxed);
+        self.oyun_modu.kapat();
     }
 }
 
@@ -946,7 +956,7 @@ pub fn hedef_sayfa(sonuc: &Sonuc) -> &'static str {
     }
 }
 
-fn hedef_sayfa_basligi(kimlik: &str, m: &'static Metin) -> &'static str {
+pub fn hedef_sayfa_basligi(kimlik: &str, m: &'static Metin) -> &'static str {
     match kimlik {
         "cpu" => m.sayfa_cpu,
         "gpu" => m.sayfa_gpu,

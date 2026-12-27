@@ -15,65 +15,30 @@ use ortak::metin::{doldur, metin, Dil, DilSecimi, Metin};
 use crate::renk::RenkPaleti;
 
 const EN_BUYUK_DIL_DOSYASI: u64 = 1024;
-static DIL_GECICI_SAYAC: AtomicU64 = AtomicU64::new(0);
+static AYAR_GECICI_SAYAC: AtomicU64 = AtomicU64::new(0);
 
-/// Kayıtlı görünüm tercihini yükler; dosya yoksa veya okunamazsa varsayılan döner.
-pub fn yukle() -> Gorunum {
-    gorunum_yolu()
-        .map(|yol| Gorunum::oku(&yol))
-        .unwrap_or_default()
+/// `gorunum_yolu()` ile aynı ayar klasöründeki bir yan dosyanın yolunu döndürür.
+pub(crate) fn ayar_dosyasi_yolu(dosya_adi: &str) -> Option<PathBuf> {
+    Some(gorunum_yolu()?.with_file_name(dosya_adi))
 }
 
-/// Görünüm tercihini diske yazar.
-pub fn kaydet(gorunum: Gorunum, m: &'static Metin) -> Result<(), String> {
-    let yol = gorunum_yolu().ok_or_else(|| m.hata_gorunum_yolu.to_owned())?;
-    gorunum
-        .yaz(&yol)
-        .map_err(|e| doldur(m.hata_gorunum_yaz, &[("hata", &e.to_string())]))
-}
-
-/// `gorunum_yolu()` ile aynı klasörde `dil.yaml` yolunu döndürür.
-pub fn dil_yolu() -> Option<PathBuf> {
-    Some(gorunum_yolu()?.with_file_name("dil.yaml"))
-}
-
-/// `dil.yaml` dosyasından dil tercihini sınırlı boyda okur; yoksa/bozuksa `Sistem`.
-pub fn dil_oku(yol: &Path) -> DilSecimi {
-    let Ok(meta) = fs::metadata(yol) else {
-        return DilSecimi::Sistem;
-    };
+/// Küçük metin ayar dosyasını normal dosya denetimi ve boyut sınırıyla okur.
+pub(crate) fn kucuk_ayar_oku(yol: &Path, en_buyuk: u64) -> Option<String> {
+    let meta = fs::metadata(yol).ok()?;
     if !meta.is_file() {
-        return DilSecimi::Sistem;
+        return None;
     }
-    let Ok(dosya) = File::open(yol) else {
-        return DilSecimi::Sistem;
-    };
-    let mut metin_icerik = String::new();
-    if dosya
-        .take(EN_BUYUK_DIL_DOSYASI + 1)
-        .read_to_string(&mut metin_icerik)
-        .is_err()
-        || metin_icerik.len() as u64 > EN_BUYUK_DIL_DOSYASI
-    {
-        return DilSecimi::Sistem;
+    let dosya = File::open(yol).ok()?;
+    let mut icerik = String::new();
+    dosya.take(en_buyuk + 1).read_to_string(&mut icerik).ok()?;
+    if icerik.len() as u64 > en_buyuk {
+        return None;
     }
-    for satir in metin_icerik.lines() {
-        let kirpilmis = satir.trim();
-        if kirpilmis.is_empty() || kirpilmis.starts_with('#') {
-            continue;
-        }
-        if let Some((anahtar, deger)) = kirpilmis.split_once(':') {
-            if anahtar.trim() == "dil" {
-                let deger = deger.trim().trim_matches('"').trim_matches('\'');
-                return DilSecimi::anahtardan(deger).unwrap_or(DilSecimi::Sistem);
-            }
-        }
-    }
-    DilSecimi::Sistem
+    Some(icerik)
 }
 
-/// `dil.yaml` dosyasını aynı klasörde geçici dosya + fsync + rename ile atomik yazar.
-pub fn dil_yaz(yol: &Path, secim: DilSecimi) -> io::Result<()> {
+/// Küçük ayar dosyasını aynı klasörde benzersiz geçici dosya + fsync + rename ile atomik yazar.
+pub(crate) fn kucuk_ayar_yaz(yol: &Path, onek: &str, icerik: &str) -> io::Result<()> {
     let Some(klasor) = yol.parent() else {
         return Err(io::Error::new(
             io::ErrorKind::InvalidInput,
@@ -86,8 +51,8 @@ pub fn dil_yaz(yol: &Path, secim: DilSecimi) -> io::Result<()> {
     let mut gecici_yol = None;
     let mut dosya = None;
     for _ in 0..32 {
-        let sira = DIL_GECICI_SAYAC.fetch_add(1, Ordering::Relaxed);
-        let aday = klasor.join(format!(".dil.yaml.{pid}.{sira}.tmp"));
+        let sira = AYAR_GECICI_SAYAC.fetch_add(1, Ordering::Relaxed);
+        let aday = klasor.join(format!(".{onek}.{pid}.{sira}.tmp"));
         match OpenOptions::new().write(true).create_new(true).open(&aday) {
             Ok(f) => {
                 gecici_yol = Some(aday);
@@ -109,7 +74,6 @@ pub fn dil_yaz(yol: &Path, secim: DilSecimi) -> io::Result<()> {
         }
     };
 
-    let icerik = format!("dil: {}\n", secim.anahtar());
     let sonuc = (|| -> io::Result<()> {
         gecici_dosya.write_all(icerik.as_bytes())?;
         gecici_dosya.sync_all()?;
@@ -122,6 +86,52 @@ pub fn dil_yaz(yol: &Path, secim: DilSecimi) -> io::Result<()> {
         let _ = fs::remove_file(&gecici);
     }
     sonuc
+}
+
+/// Kayıtlı görünüm tercihini yükler; dosya yoksa veya okunamazsa varsayılan döner.
+pub fn yukle() -> Gorunum {
+    gorunum_yolu()
+        .map(|yol| Gorunum::oku(&yol))
+        .unwrap_or_default()
+}
+
+/// Görünüm tercihini diske yazar.
+pub fn kaydet(gorunum: Gorunum, m: &'static Metin) -> Result<(), String> {
+    let yol = gorunum_yolu().ok_or_else(|| m.hata_gorunum_yolu.to_owned())?;
+    gorunum
+        .yaz(&yol)
+        .map_err(|e| doldur(m.hata_gorunum_yaz, &[("hata", &e.to_string())]))
+}
+
+/// `gorunum_yolu()` ile aynı klasörde `dil.yaml` yolunu döndürür.
+pub fn dil_yolu() -> Option<PathBuf> {
+    ayar_dosyasi_yolu("dil.yaml")
+}
+
+/// `dil.yaml` dosyasından dil tercihini sınırlı boyda okur; yoksa/bozuksa `Sistem`.
+pub fn dil_oku(yol: &Path) -> DilSecimi {
+    let Some(metin_icerik) = kucuk_ayar_oku(yol, EN_BUYUK_DIL_DOSYASI) else {
+        return DilSecimi::Sistem;
+    };
+    for satir in metin_icerik.lines() {
+        let kirpilmis = satir.trim();
+        if kirpilmis.is_empty() || kirpilmis.starts_with('#') {
+            continue;
+        }
+        if let Some((anahtar, deger)) = kirpilmis.split_once(':') {
+            if anahtar.trim() == "dil" {
+                let deger = deger.trim().trim_matches('"').trim_matches('\'');
+                return DilSecimi::anahtardan(deger).unwrap_or(DilSecimi::Sistem);
+            }
+        }
+    }
+    DilSecimi::Sistem
+}
+
+/// `dil.yaml` dosyasını aynı klasörde geçici dosya + fsync + rename ile atomik yazar.
+pub fn dil_yaz(yol: &Path, secim: DilSecimi) -> io::Result<()> {
+    let icerik = format!("dil: {}\n", secim.anahtar());
+    kucuk_ayar_yaz(yol, "dil.yaml", &icerik)
 }
 
 /// Kullanıcının kayıtlı dil tercihini yükler.
@@ -145,7 +155,7 @@ pub fn tema_uygula(tema: Tema) {
     adw::StyleManager::default().set_color_scheme(renk_semasi);
 }
 
-/// Başlık çubuğundaki görünüm menüsü düğmesini oluşturur (Tema, Palet ve Dil).
+/// Başlık çubuğundaki görünüm menüsü düğmesini oluşturur (Tema, Palet, Dil ve Sistem raporu).
 pub fn menu_dugmesi_kur(
     baslangic: Gorunum,
     baslangic_dil: DilSecimi,
@@ -153,6 +163,7 @@ pub fn menu_dugmesi_kur(
     koyu: Rc<Cell<bool>>,
     degisti: Rc<dyn Fn(Gorunum)>,
     bildir: Rc<dyn Fn(&str)>,
+    rapor_ac: Rc<dyn Fn()>,
 ) -> gtk::MenuButton {
     let m = metin(etkin_dil);
     let secili = Rc::new(Cell::new(baslangic));
@@ -347,8 +358,21 @@ pub fn menu_dugmesi_kur(
     dil_not.add_css_class("soluk-yazi");
     icerik.append(&dil_not);
 
+    icerik.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
+
+    let rapor_dugme = gtk::Button::with_label(m.menu_sistem_raporu);
+    rapor_dugme.add_css_class("flat");
+    icerik.append(&rapor_dugme);
+
     let popover = gtk::Popover::new();
     popover.set_child(Some(&icerik));
+    {
+        let p = popover.clone();
+        rapor_dugme.connect_clicked(move |_| {
+            p.popdown();
+            rapor_ac();
+        });
+    }
     {
         let alanlar = ornek_alanlari;
         popover.connect_show(move |_| {
@@ -371,7 +395,7 @@ mod testler {
 
     #[test]
     fn dil_yaml_yazilir_okunur_bozuk_sisteme_duser() {
-        let sira = DIL_GECICI_SAYAC.fetch_add(1, Ordering::Relaxed);
+        let sira = AYAR_GECICI_SAYAC.fetch_add(1, Ordering::Relaxed);
         let klasor = std::env::temp_dir().join(format!(
             "sp-dil-{}-{sira}",
             std::process::id()

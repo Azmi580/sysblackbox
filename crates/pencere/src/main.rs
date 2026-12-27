@@ -2,12 +2,18 @@
 
 mod baslangic;
 mod bicim;
+mod disk_sagligi;
 mod gecmis;
 mod gorunum;
 mod grafik;
 mod islem;
+mod kara_kutu;
 mod kenar;
+mod konteyner;
+mod oyun_modu;
 mod pencere;
+mod pil;
+mod rapor;
 mod renk;
 mod sayfalar;
 mod teshis_durum;
@@ -19,7 +25,7 @@ use ortak::metin::metin;
 
 use crate::veri::DemoKipi;
 
-const UYGULAMA_KIMLIGI: &str = "io.github.sistempaneli.Pencere";
+pub(crate) const UYGULAMA_KIMLIGI: &str = "io.github.sistempaneli.Pencere";
 const DEMO_UYGULAMA_KIMLIGI: &str = "io.github.sistempaneli.Pencere.Demo";
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]

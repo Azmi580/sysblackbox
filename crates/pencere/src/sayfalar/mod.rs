@@ -3,13 +3,17 @@
 //! Yeni bir sayfa eklemek için bir modül dosyası eklemek ve `KAYITLAR` listesine
 //! tek satır koymak yeterlidir; ana pencere ve kenar çubuğu sayfaları tek tek tanımaz.
 
+pub mod ag;
 pub mod baslangic;
 pub mod bellek;
 pub mod cpu;
 pub mod disk;
+pub mod gecmis;
 pub mod gpu;
 pub mod islemler;
+pub mod konteyner;
 pub mod ozet;
+pub mod pil;
 
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
@@ -20,11 +24,12 @@ use gtk::prelude::*;
 use ortak::ayar::Ayar;
 use ortak::gorunum::Palet;
 use ortak::metin::{metin, Dil, Metin};
-use ortak::olcum::Olcum;
+use ortak::olcum::{AjanSatiri, Olcum};
 
 use crate::gecmis::Gecmis;
 use crate::renk::{durum_sinifi_uygula, Durum};
 use crate::teshis_durum::TeshisTamponu;
+use crate::veri::DemoKipi;
 
 /// Kenar çubuğundaki sayfa grupları (`docs/MIMARI.md` bölüm 28).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -83,6 +88,7 @@ pub struct SayfaBaglami<'a> {
     pub ayar: &'a Ayar,
     pub dil: Dil,
     pub demo: bool,
+    pub demo_kipi: DemoKipi,
     pub bildir: Rc<dyn Fn(&str)>,
     pub git: Rc<dyn Fn(&str)>,
 }
@@ -97,6 +103,17 @@ pub trait Sayfa {
     /// Ölçüm henüz gelmediyse (`None`) veya bağlantı koptuğunda `true` dönerek titremeyi önler.
     fn kullanilabilir(&self, _son_olcum: Option<&Olcum>) -> bool {
         true
+    }
+
+    /// Tam ajan satırına (ağ/fan dahil) göre kullanılabilirlik; varsayılan `kullanilabilir`'e yönlenir.
+    fn kullanilabilir_satirdan(&self, son_satir: Option<&AjanSatiri>) -> bool {
+        self.kullanilabilir(son_satir.map(|s| &s.ajan.olcum))
+    }
+
+    /// `--sayfa <kimlik>` ile doğrudan açılışta sayfanın seçilip seçilemeyeceğini bildirir.
+    /// Arka plan taraması geç tamamlanan sayfalar (ör. Konteynerler) bunu `true` döndürebilir.
+    fn baslangicta_acilabilir(&self) -> bool {
+        self.kullanilabilir_satirdan(None)
     }
 
     fn kok(&self) -> gtk::Widget;
@@ -117,6 +134,11 @@ pub trait Sayfa {
         None
     }
 
+    /// Tam ajan satırından kenar özeti; varsayılan `kenar_ozeti`'ne yönlenir.
+    fn kenar_ozeti_satirdan(&self, satir: &AjanSatiri, ayar: &Ayar) -> Option<KenarOzet> {
+        self.kenar_ozeti(&satir.ajan.olcum, ayar)
+    }
+
     /// Sayfa görünür olduğunda çağrılır (ör. sayfaya özel arka plan işini başlatır).
     fn goster(&mut self) {}
 
@@ -125,6 +147,11 @@ pub trait Sayfa {
 
     /// Yeni ölçüm geldiğinde yalnız görünür sayfa için çağrılır.
     fn guncelle(&mut self, _olcum: &Olcum, _ayar: &Ayar) {}
+
+    /// Yeni ajan satırı geldiğinde yalnız görünür sayfa için çağrılır; varsayılan `guncelle`'ye yönlenir.
+    fn guncelle_satirdan(&mut self, satir: &AjanSatiri, ayar: &Ayar) {
+        self.guncelle(&satir.ajan.olcum, ayar);
+    }
 
     /// Tema/palet değişiminde veya gerektiğinde grafikleri yeniden çizer.
     fn ciz(&self) {}
@@ -150,7 +177,17 @@ const KAYITLAR: &[(&str, SayfaKurucu)] = &[
             b.cizim.clone(),
             b.ayar,
             b.teshis_tamponu.clone(),
-            b.demo,
+            b.demo_kipi,
+            b.git.clone(),
+        ))
+    }),
+    ("gecmis", |b| {
+        Box::new(gecmis::GecmisSayfasi::yeni(
+            b.pencere,
+            b.cizim.clone(),
+            b.ayar,
+            b.demo_kipi,
+            b.bildir.clone(),
             b.git.clone(),
         ))
     }),
@@ -164,7 +201,13 @@ const KAYITLAR: &[(&str, SayfaKurucu)] = &[
         Box::new(bellek::BellekSayfasi::yeni(b.cizim.clone(), b.ayar))
     }),
     ("disk", |b| {
-        Box::new(disk::DiskSayfasi::yeni(b.cizim.clone(), b.ayar))
+        Box::new(disk::DiskSayfasi::yeni(b.cizim.clone(), b.ayar, b.demo_kipi))
+    }),
+    ("ag", |b| {
+        Box::new(ag::AgSayfasi::yeni(b.cizim.clone(), b.ayar))
+    }),
+    ("pil", |b| {
+        Box::new(pil::PilSayfasi::yeni(b.cizim.clone(), b.demo))
     }),
     ("islemler", |b| {
         Box::new(islemler::IslemlerSayfasi::yeni(
@@ -177,6 +220,14 @@ const KAYITLAR: &[(&str, SayfaKurucu)] = &[
     ("baslangic", |b| {
         Box::new(baslangic::BaslangicSayfasi::yeni(
             b.dil,
+            b.demo,
+            b.bildir.clone(),
+        ))
+    }),
+    ("konteyner", |b| {
+        Box::new(konteyner::KonteynerSayfasi::yeni(
+            b.cizim.clone(),
+            b.ayar,
             b.demo,
             b.bildir.clone(),
         ))

@@ -6,6 +6,7 @@ rust-version.workspace = true
 
 [dependencies]
 ortak = { path = "../ortak" }
+kaynaklar = { path = "../kaynaklar", features = ["dbus"] }
 serde_json.workspace = true
 rustix = { version = "1", features = ["process", "param"] }
 # GTK 4.6 ve libadwaita 1.1 (Ubuntu 22.04) ile sınırlı; yükseltme.
