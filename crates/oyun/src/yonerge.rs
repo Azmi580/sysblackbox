@@ -17,6 +17,19 @@ use std::time::{Duration, Instant};
 /// Örnekleri anında dosyaya yazan ilk sürüm; öncekiler kayıt bitince yazar.
 pub const CANLI_ICIN_EN_AZ: Surum = Surum(0, 6, 9);
 
+/// Resmî indirme sayfası.
+pub const RELEASES: &str = "https://github.com/flightlessmango/MangoHud/releases";
+
+/// Resmî indirmelerden bu sistemde çalışanı; `None` ise en yenisi olur. `os_release`: `/etc/os-release` metni.
+///
+/// 0.8.2 - 0.8.4 glibc 2.38 ister, 22.04 ve öncesinde yoktur. 0.8.1, 22.04'te vkcube ve glmark2'yi
+/// çıkışta çökertti; 0.7.2 birer denemede temiz kapandı. Az denendi.
+pub fn onerilen_surum(os_release: &str) -> Option<Surum> {
+    // Mint, Pop!_OS gibi türevler de Ubuntu tabanını bu alanda yazar.
+    let taban = os_release.lines().find_map(|s| s.strip_prefix("UBUNTU_CODENAME="))?;
+    matches!(taban.trim().trim_matches('"'), "focal" | "jammy").then_some(Surum(0, 7, 2))
+}
+
 /// MangoHud ayarı 256 baytlık sabit diziye sınır denetimi olmadan kopyalar; uzun yol oyunu çökertebilir.
 const EN_UZUN_DEGER: usize = 250;
 const KOMUT_SURESI: Duration = Duration::from_secs(2);
@@ -80,7 +93,8 @@ pub fn mangohud_durumu() -> MangoHud {
         let dpkg = Path::new("/usr/bin/dpkg-query");
         yol.starts_with("/usr/bin").then(|| cikti(dpkg, &["-W", "-f=${Version}", "mangohud"])).flatten()
     };
-    let surum = paketten().and_then(|m| Surum::coz(&m)).or_else(|| Surum::coz(&cikti(&yol, &["--version"])?));
+    // Önce komuta sorulur: Releases kurulumu depo paketinin dosyalarını ezer, paket kaydı eski sürümde kalır.
+    let surum = Surum::coz(&cikti(&yol, &["--version"]).unwrap_or_default()).or_else(|| Surum::coz(&paketten()?));
     MangoHud::surumden(surum)
 }
 
@@ -198,6 +212,17 @@ mod testler {
         for metin in ["", "env (GNU coreutils) 8.32\nCopyright", "8.32", "v", "a.b.c", "0.6.99999999999"] {
             assert_eq!(Surum::coz(metin), None, "{metin}");
         }
+    }
+
+    #[test]
+    fn eski_ubuntuya_calisan_surum_onerilir() {
+        let os = |ad: &str| format!("NAME=\"Ubuntu\"\nID=ubuntu\nUBUNTU_CODENAME={ad}\n");
+        for ad in ["jammy", "focal", "\"jammy\""] {
+            assert_eq!(onerilen_surum(&os(ad)), Some(Surum(0, 7, 2)), "{ad}");
+        }
+        assert_eq!(onerilen_surum(&os("noble")), None);
+        assert_eq!(onerilen_surum("ID=debian\n"), None);
+        assert!(MangoHud::surumden(onerilen_surum(&os("jammy"))) == MangoHud::Uygun(Surum(0, 7, 2)));
     }
 
     #[test]
