@@ -1,0 +1,102 @@
+name: Release
+
+# "v0.1.0" gibi bir etiket yüklenince paketleri üretir, dener ve Releases sayfasına koyar.
+on:
+  push:
+    tags: ["v[0-9]+.[0-9]+.[0-9]+"]
+
+permissions:
+  contents: read
+
+jobs:
+  main-packages:
+    name: Packages for 22.04 and newer
+    runs-on: ubuntu-22.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Tag matches Cargo.toml
+        run: test "$GITHUB_REF_NAME" = "v$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)"
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential pkg-config dpkg-dev binutils dbus libgtk-4-dev libadwaita-1-dev \
+            desktop-file-utils appstream man-db
+          rustup toolchain install stable --profile minimal && rustup default stable
+      - run: cargo test --workspace --all-features --locked
+      - run: packaging/build-deb.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: main
+          path: target/paket/*.deb
+          if-no-files-found: error
+
+  focal-package:
+    name: Package for 20.04
+    runs-on: ubuntu-24.04
+    container: ubuntu:20.04
+    timeout-minutes: 45
+    steps:
+      - name: Install dependencies
+        run: |
+          apt-get update
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            build-essential pkg-config dpkg-dev binutils git ca-certificates curl \
+            desktop-file-utils man-db
+          curl -fsSL https://sh.rustup.rs | sh -s -- -y --profile minimal
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: packaging/build-deb.sh --penceresiz
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: focal
+          path: target/paket/*ubuntu20.04*.deb
+          if-no-files-found: error
+
+  install-test:
+    name: Install on ${{ matrix.os }}
+    needs: main-packages
+    runs-on: ubuntu-24.04
+    container: ubuntu:${{ matrix.os }}
+    strategy:
+      matrix:
+        os: ["22.04", "24.04", "26.04"]
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: main
+      - run: |
+          apt-get update
+          DEBIAN_FRONTEND=noninteractive apt-get install -y ./sysblackbox_*_amd64.deb
+          sysblackbox-agent --bir-kez >/dev/null
+          apt-get remove -y sysblackbox
+
+  publish:
+    name: Publish
+    needs: [main-packages, focal-package, install-test]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write # yalnız bu iş Releases sayfasına yazar
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          merge-multiple: true
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          # Sürümsüz adlar, README'deki "en son sürüm" bağlantısı hep çalışsın diye.
+          v=${GITHUB_REF_NAME#v}
+          cp "sysblackbox_${v}_amd64.deb" sysblackbox.deb
+          cp "sysblackbox_${v}_ubuntu20.04_amd64.deb" sysblackbox-ubuntu20.04.deb
+          cp "sysblackbox-ros_${v}_all.deb" sysblackbox-ros.deb
+          cp "sysblackbox-watt_${v}_amd64.deb" sysblackbox-watt.deb
+          sha256sum *.deb > SHA256SUMS
+          gh release create "$GITHUB_REF_NAME" *.deb SHA256SUMS \
+            --title "sysblackbox $v" --generate-notes --verify-tag
