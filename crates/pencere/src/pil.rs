@@ -1,0 +1,228 @@
+//! Pil izleme çekirdeği (GTK'sız): kapasite/durum/güç biçimleme,
+//! kullanılabilirlik durum makinesi, demo üreticisi ve arka plan okuyucu.
+
+use std::path::Path;
+use std::sync::mpsc::{self, Receiver};
+use std::sync::{Arc, Condvar, Mutex};
+use std::thread;
+use std::time::Duration;
+
+use kaynaklar::pil::{pilleri_oku, Birim, Kapasite, Pil, PilDurumu, PIL_KOKU};
+use ortak::metin::{doldur, Dil, Metin};
+
+use crate::bicim::{ondalik, watt};
+use crate::konteyner::KullanilabilirlikDurumu;
+
+const GORUNUR_ARALIK: Duration = Duration::from_secs(5);
+const GIZLI_ARALIK: Duration = Duration::from_secs(60);
+
+/// Kapasiteyi birimine göre iki dilde biçimler (`µWh` -> `Wh`, `µAh` -> `mAh`).
+pub fn kapasite_bicimle(deger: u64, birim: Birim, dil: Dil) -> String {
+    match birim {
+        Birim::MikroWattSaat => format!("{} Wh", ondalik(deger as f64 / 1_000_000.0, 1, dil)),
+        Birim::MikroAmperSaat => {
+            let mah = (deger as f64 / 1_000.0).round() as u64;
+            format!("{mah} mAh")
+        }
+    }
+}
+
+/// Sağlık yüzdesini biçimler (yeni pilde 100'ü hafif aşabilir, 200'e kadar kırpılır).
+pub fn saglik_yuzde_bicimle(yuzde: f32, dil: Dil) -> String {
+    if !yuzde.is_finite() || yuzde < 0.0 {
+        return "—".to_owned();
+    }
+    let v = yuzde.round().clamp(0.0, 200.0) as u32;
+    match dil {
+        Dil::Tr => format!("%{v}"),
+        Dil::En => format!("{v}%"),
+    }
+}
+
+pub fn pil_durumu_metni(durum: PilDurumu, m: &'static Metin) -> &'static str {
+    match durum {
+        PilDurumu::SarjOluyor => m.pil_durum_sarj_oluyor,
+        PilDurumu::Bosaliyor => m.pil_durum_bosaliyor,
+        PilDurumu::SarjOlmuyor => m.pil_durum_sarj_olmuyor,
+        PilDurumu::Dolu => m.pil_durum_dolu,
+        PilDurumu::Bilinmiyor => m.pil_durum_bilinmiyor,
+    }
+}
+
+/// Gücü (W) ve duruma göre yönünü (şarj / tüketim) biçimler.
+pub fn pil_guc_metni(guc_w: f32, durum: PilDurumu, dil: Dil, m: &'static Metin) -> String {
+    let w = watt(guc_w, dil);
+    match durum {
+        PilDurumu::SarjOluyor => doldur(m.pil_guc_sarj, &[("guc", &w)]),
+        PilDurumu::Bosaliyor => doldur(m.pil_guc_tuketim, &[("guc", &w)]),
+        PilDurumu::SarjOlmuyor | PilDurumu::Dolu | PilDurumu::Bilinmiyor => w,
+    }
+}
+
+/// `--demo` ve `--demo-sorun` için belirlenimli pil üreticisi (gerçek sysfs'e dokunmaz).
+pub struct DemoPilUretici {
+    adim: u64,
+}
+
+impl DemoPilUretici {
+    pub fn yeni() -> Self {
+        Self { adim: 0 }
+    }
+
+    pub fn uret(&mut self) -> Vec<Pil> {
+        let t = self.adim as f64;
+        self.adim = self.adim.wrapping_add(1);
+        let guc = (12.6 + 1.8 * (t * 0.4).sin()) as f32;
+        vec![Pil {
+            ad: "BAT0".to_owned(),
+            durum: PilDurumu::Bosaliyor,
+            doluluk_yuzde: Some(78),
+            kapasite: Some(Kapasite {
+                birim: Birim::MikroWattSaat,
+                simdi: Some(33_930_000),
+                tam: Some(43_500_000),
+                tasarim: Some(50_000_000),
+            }),
+            saglik_yuzde: Some(87.0),
+            dongu: Some(214),
+            guc_w: Some(guc),
+        }]
+    }
+}
+
+pub type PilKullanilabilirlik = KullanilabilirlikDurumu;
+
+struct PaylasilanKontrol {
+    gorunur: bool,
+    kapat: bool,
+    hemen_oku: bool,
+}
+
+pub struct PilKolu {
+    kontrol: Arc<(Mutex<PaylasilanKontrol>, Condvar)>,
+}
+
+impl PilKolu {
+    pub fn gorunurluk_ayarla(&self, gorunur: bool) {
+        let mut d = self.kontrol.0.lock().unwrap_or_else(|e| e.into_inner());
+        let degisti = d.gorunur != gorunur;
+        d.gorunur = gorunur;
+        if gorunur && degisti {
+            d.hemen_oku = true;
+            self.kontrol.1.notify_one();
+        }
+    }
+
+    pub fn kapat(&self) {
+        let mut d = self.kontrol.0.lock().unwrap_or_else(|e| e.into_inner());
+        d.kapat = true;
+        self.kontrol.1.notify_one();
+    }
+}
+
+/// `/sys/class/power_supply` pil bilgisini arka planda (görünürken 5 sn, gizliyken 60 sn) okur.
+pub fn arka_plan_baslat() -> Result<(PilKolu, Receiver<Vec<Pil>>), String> {
+    let (tx, rx) = mpsc::sync_channel::<Vec<Pil>>(2);
+    let kontrol = Arc::new((
+        Mutex::new(PaylasilanKontrol {
+            gorunur: false,
+            kapat: false,
+            hemen_oku: false,
+        }),
+        Condvar::new(),
+    ));
+    let k = kontrol.clone();
+
+    thread::Builder::new()
+        .name("pil-okuyucu".to_owned())
+        .spawn(move || loop {
+            let gorunur = {
+                let mut d = k.0.lock().unwrap_or_else(|e| e.into_inner());
+                if d.kapat {
+                    return;
+                }
+                d.hemen_oku = false;
+                d.gorunur
+            };
+
+            let piller = pilleri_oku(Path::new(PIL_KOKU));
+            if matches!(tx.try_send(piller), Err(mpsc::TrySendError::Disconnected(_))) {
+                return;
+            }
+
+            let bekle = if gorunur {
+                GORUNUR_ARALIK
+            } else {
+                GIZLI_ARALIK
+            };
+            let d = k.0.lock().unwrap_or_else(|e| e.into_inner());
+            let (son, _) = k
+                .1
+                .wait_timeout_while(d, bekle, |st| !st.kapat && !st.hemen_oku)
+                .unwrap_or_else(|e| e.into_inner());
+            if son.kapat {
+                return;
+            }
+        })
+        .map_err(|e| e.to_string())?;
+
+    Ok((PilKolu { kontrol }, rx))
+}
+
+#[cfg(test)]
+mod testler {
+    use super::*;
+    use ortak::metin::metin;
+
+    #[test]
+    fn kapasite_bicimi_iki_dilde_ve_iki_birimde() {
+        assert_eq!(
+            kapasite_bicimle(43_500_000, Birim::MikroWattSaat, Dil::Tr),
+            "43,5 Wh"
+        );
+        assert_eq!(
+            kapasite_bicimle(43_500_000, Birim::MikroWattSaat, Dil::En),
+            "43.5 Wh"
+        );
+        assert_eq!(
+            kapasite_bicimle(3_850_000, Birim::MikroAmperSaat, Dil::Tr),
+            "3850 mAh"
+        );
+        assert_eq!(
+            kapasite_bicimle(3_850_000, Birim::MikroAmperSaat, Dil::En),
+            "3850 mAh"
+        );
+    }
+
+    #[test]
+    fn pil_durumu_ve_guc_yonu_iki_dilde() {
+        let tr = metin(Dil::Tr);
+        let en = metin(Dil::En);
+        assert_eq!(pil_durumu_metni(PilDurumu::SarjOluyor, tr), "Şarj oluyor");
+        assert_eq!(pil_durumu_metni(PilDurumu::Bosaliyor, tr), "Pilden çalışıyor");
+        assert_eq!(
+            pil_durumu_metni(PilDurumu::SarjOlmuyor, en),
+            "Plugged in, not charging"
+        );
+        assert_eq!(
+            pil_guc_metni(12.5, PilDurumu::Bosaliyor, Dil::Tr, tr),
+            "12,5 W (tüketim)"
+        );
+        assert_eq!(
+            pil_guc_metni(30.0, PilDurumu::SarjOluyor, Dil::En, en),
+            "30.0 W (charging)"
+        );
+        assert_eq!(saglik_yuzde_bicimle(87.0, Dil::Tr), "%87");
+        assert_eq!(saglik_yuzde_bicimle(102.0, Dil::En), "102%");
+    }
+
+    #[test]
+    fn demo_pil_beklenen_degerleri_uretir() {
+        let mut u = DemoPilUretici::yeni();
+        let p = u.uret();
+        assert_eq!(p.len(), 1);
+        assert_eq!(p[0].doluluk_yuzde, Some(78));
+        assert_eq!(p[0].saglik_yuzde, Some(87.0));
+        assert_eq!(p[0].dongu, Some(214));
+    }
+}
