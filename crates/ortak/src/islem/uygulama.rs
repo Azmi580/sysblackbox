@@ -74,6 +74,10 @@ impl UygulamaDizini {
             if yol.extension().and_then(|e| e.to_str()) != Some("desktop") {
                 continue;
             }
+            // Boru açılırsa okuyan iş parçacığı sonsuza dek beklerdi.
+            if !fs::metadata(&yol).is_ok_and(|b| b.is_file()) {
+                continue;
+            }
             let Ok(metin) = sinirli_metin_oku(&yol, EN_BUYUK_DESKTOP_DOSYA) else {
                 continue;
             };

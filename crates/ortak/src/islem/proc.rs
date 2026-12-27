@@ -6,6 +6,7 @@
 use std::collections::HashMap;
 use std::fs::{self, File};
 use std::io::{self, Read};
+use std::os::unix::fs::MetadataExt;
 use std::path::Path;
 use std::time::Instant;
 
@@ -367,6 +368,8 @@ pub struct ProcTarayici {
     kullanicilar: HashMap<u32, String>,
     onceki: HashMap<(u32, u64), OncekiOrnek>,
     son_tarama: Option<Instant>,
+    /// Kullanıcı adı, disk hızı ve uygulama eşleşmesi de istenir.
+    ayrintili: bool,
 }
 
 impl ProcTarayici {
@@ -385,6 +388,21 @@ impl ProcTarayici {
             kullanicilar,
             onceki: HashMap::new(),
             son_tarama: None,
+            ayrintili: true,
+        }
+    }
+
+    /// Yalnız ad, CPU ve RAM gerekenler için: işlem başına dört yerine bir dosya okunur.
+    /// `kullanici` ve disk alanları boş kalır, `uid` `/proc/PID` klasörünün sahibidir, uygulama eşlenmez.
+    pub fn yalin() -> Self {
+        Self {
+            clk_tck: rustix::param::clock_ticks_per_second().max(1),
+            sayfa_boyu: rustix::param::page_size() as u64,
+            cekirdek_sayisi: std::thread::available_parallelism().map_or(1, |n| n.get()),
+            kullanicilar: HashMap::new(),
+            onceki: HashMap::new(),
+            son_tarama: None,
+            ayrintili: false,
         }
     }
 
@@ -421,23 +439,24 @@ impl ProcTarayici {
                 continue;
             };
 
-            let Ok(status_metin) = sinirli_metin_oku(&yol.join("status"), EN_BUYUK_PROC_DOSYA)
-            else {
-                continue;
+            let uid = if self.ayrintili {
+                sinirli_metin_oku(&yol.join("status"), EN_BUYUK_PROC_DOSYA)
+                    .ok()
+                    .and_then(|m| status_uid_ayristir(&m))
+            } else {
+                fs::metadata(&yol).ok().map(|b| b.uid())
             };
-            let Some(uid) = status_uid_ayristir(&status_metin) else {
+            let Some(uid) = uid else {
                 continue;
             };
 
-            let (okuma_toplam, yazma_toplam) =
-                match sinirli_metin_oku(&yol.join("io"), EN_BUYUK_PROC_DOSYA) {
-                    Ok(io_metin) => io_ayristir(&io_metin),
-                    Err(_) => (None, None),
-                };
-
-            let cgroup_bilgi = sinirli_metin_oku(&yol.join("cgroup"), EN_BUYUK_PROC_DOSYA)
-                .ok()
-                .and_then(|m| cgroup_uygulama_bilgisi(&m));
+            let ek_oku = |ad: &str| {
+                self.ayrintili
+                    .then(|| sinirli_metin_oku(&yol.join(ad), EN_BUYUK_PROC_DOSYA).ok())
+                    .flatten()
+            };
+            let (okuma_toplam, yazma_toplam) = ek_oku("io").map_or((None, None), |m| io_ayristir(&m));
+            let cgroup_bilgi = ek_oku("cgroup").and_then(|m| cgroup_uygulama_bilgisi(&m));
 
             let (simge, uygulama_mi, esleme) = match cgroup_bilgi
                 .as_ref()
@@ -491,11 +510,14 @@ impl ProcTarayici {
                 },
             );
 
-            let kullanici = self
-                .kullanicilar
-                .get(&uid)
-                .cloned()
-                .unwrap_or_else(|| uid.to_string());
+            let kullanici = if self.ayrintili {
+                self.kullanicilar
+                    .get(&uid)
+                    .cloned()
+                    .unwrap_or_else(|| uid.to_string())
+            } else {
+                String::new()
+            };
 
             liste.push(IslemBilgisi {
                 pid,
@@ -541,6 +563,20 @@ mod testler {
         assert_eq!(s.stime, 150);
         assert_eq!(s.baslangic_zamani, 987654);
         assert_eq!(s.rss_sayfa, 512);
+    }
+
+    #[test]
+    fn yalin_tarama_ayni_surecleri_gorur() {
+        let dizin = UygulamaDizini::default();
+        let kendi = |t: &mut ProcTarayici| {
+            t.tara(&dizin).into_iter().find(|i| i.pid == std::process::id()).expect("kendi süreci")
+        };
+        let (tam, yalin) = (kendi(&mut ProcTarayici::yeni()), kendi(&mut ProcTarayici::yalin()));
+        assert_eq!(
+            (&tam.comm, tam.baslangic_zamani, tam.uid),
+            (&yalin.comm, yalin.baslangic_zamani, yalin.uid)
+        );
+        assert!(yalin.ram_bayt > 0 && yalin.disk_okuma_bayt_sn.is_none());
     }
 
     #[test]
