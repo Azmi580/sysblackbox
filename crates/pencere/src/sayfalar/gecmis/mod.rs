@@ -505,7 +505,7 @@ impl SayfaIci {
             } else {
                 let kayitlar =
                     demo_verisi_uret(self.aralik, simdi, matches!(self.demo, DemoKipi::Sorun));
-                GecmisDurumu::Veri(yuklenen_veri_hazirla(kayitlar, false))
+                GecmisDurumu::Veri(yuklenen_veri_hazirla(kayitlar, false, &self.ayar.teshis))
             };
             self.durumu_yansit(self.aralik, simdi, durum);
             return;

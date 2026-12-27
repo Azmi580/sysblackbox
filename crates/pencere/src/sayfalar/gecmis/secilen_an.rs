@@ -10,11 +10,15 @@ use gtk::pango;
 use ortak::ayar::Ayar;
 use ortak::kayit::Kayit;
 use ortak::metin::{doldur, metin, Dil, Metin};
+use ortak::teshis::ros::RosOlayi;
 use ortak::teshis::{Onem, Sonuc};
 
-use crate::bicim::{bayt, hiz, sicaklik, yuzde_ondalik, yuzde_tam};
+use crate::bicim::{bayt, hiz, sicaklik, sure, yuzde_ondalik, yuzde_tam};
 use crate::kara_kutu::{
     bellek_yuzde, secilen_an_teshisi, yakin_programlar, AnTeshisi, SecimSonucu, ZamanKaydi,
+};
+use crate::robotik_durum::{
+    ana_uyan_ros_olaylari, eslik_kanit_metni, eslik_turu_cumlesi, hz_bicimle,
 };
 use crate::sayfalar::cpu::fan_devir_bicimle;
 use crate::sayfalar::gecmis::bicimle::{
@@ -43,6 +47,12 @@ pub struct SecilenAnKarti {
     // Programlar bölümü
     program_bilgi_etiket: gtk::Label,
     program_liste: gtk::Box,
+    // Robot bölümü (kayıtlarda ROS varsa görünür)
+    robot_bolum: gtk::Box,
+    robot_dusus_yok: gtk::Label,
+    robot_olay_liste: gtk::Box,
+    robot_kaybolan_kutu: gtk::Box,
+    robot_kaybolan_liste: gtk::Box,
     dil: Dil,
     git: Rc<dyn Fn(&str)>,
 }
@@ -137,6 +147,47 @@ impl SecilenAnKarti {
         let program_liste = gtk::Box::new(gtk::Orientation::Vertical, 6);
         icerik_kutu.append(&program_liste);
 
+        // Robot bölümü (kayıtlarda `ros` varsa görünür)
+        let robot_bolum = gtk::Box::new(gtk::Orientation::Vertical, 8);
+        robot_bolum.set_visible(false);
+        robot_bolum.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
+
+        let robot_baslik = gtk::Label::new(None);
+        robot_baslik.set_text(m.gecmis_robot_baslik);
+        robot_baslik.set_xalign(0.0);
+        robot_baslik.add_css_class("kart-baslik");
+        robot_bolum.append(&robot_baslik);
+
+        let robot_dusus_yok = gtk::Label::new(None);
+        robot_dusus_yok.set_text(m.gecmis_robot_dusus_yok);
+        robot_dusus_yok.set_xalign(0.0);
+        robot_dusus_yok.set_wrap(true);
+        robot_dusus_yok.add_css_class("soluk-yazi");
+        robot_bolum.append(&robot_dusus_yok);
+
+        let robot_olay_liste = gtk::Box::new(gtk::Orientation::Vertical, 8);
+        robot_bolum.append(&robot_olay_liste);
+
+        let robot_kaybolan_kutu = gtk::Box::new(gtk::Orientation::Vertical, 4);
+        robot_kaybolan_kutu.set_visible(false);
+        let kaybolan_baslik = gtk::Label::new(None);
+        kaybolan_baslik.set_text(m.gecmis_robot_kaybolan_baslik);
+        kaybolan_baslik.set_xalign(0.0);
+        kaybolan_baslik.add_css_class("kenar-baslik");
+        let robot_kaybolan_liste = gtk::Box::new(gtk::Orientation::Vertical, 4);
+        robot_kaybolan_kutu.append(&kaybolan_baslik);
+        robot_kaybolan_kutu.append(&robot_kaybolan_liste);
+        robot_bolum.append(&robot_kaybolan_kutu);
+
+        let robot_nedensellik = gtk::Label::new(None);
+        robot_nedensellik.set_text(m.gecmis_robot_nedensellik_not);
+        robot_nedensellik.set_xalign(0.0);
+        robot_nedensellik.set_wrap(true);
+        robot_nedensellik.add_css_class("soluk-yazi");
+        robot_bolum.append(&robot_nedensellik);
+
+        icerik_kutu.append(&robot_bolum);
+
         kok.append(&icerik_kutu);
 
         Self {
@@ -156,6 +207,11 @@ impl SecilenAnKarti {
             teshis_liste,
             program_bilgi_etiket,
             program_liste,
+            robot_bolum,
+            robot_dusus_yok,
+            robot_olay_liste,
+            robot_kaybolan_kutu,
+            robot_kaybolan_liste,
             dil,
             git,
         }
@@ -170,6 +226,8 @@ impl SecilenAnKarti {
         kayitlar: &[ZamanKaydi],
         secilen_ms: Option<u64>,
         secim_sonucu: Option<SecimSonucu>,
+        ros_var: bool,
+        ros_olaylari: &[RosOlayi],
         ayar: &Ayar,
     ) {
         let Some(ms) = secilen_ms else {
@@ -203,6 +261,7 @@ impl SecilenAnKarti {
         self.degerleri_guncelle(k, m);
         self.teshisi_guncelle(kayitlar, indeks, k, ayar, m);
         self.programlari_guncelle(kayitlar, indeks, ayar, m);
+        self.robot_guncelle(k, ros_var, ros_olaylari, m);
     }
 
     fn degerleri_guncelle(&self, k: &Kayit, m: &'static Metin) {
@@ -480,6 +539,113 @@ impl SecilenAnKarti {
             satir.append(&cpu);
             satir.append(&ram);
             self.program_liste.append(&satir);
+        }
+    }
+
+    fn robot_guncelle(
+        &self,
+        k: &Kayit,
+        ros_var: bool,
+        ros_olaylari: &[RosOlayi],
+        m: &'static Metin,
+    ) {
+        if !ros_var {
+            self.robot_bolum.set_visible(false);
+            return;
+        }
+        self.robot_bolum.set_visible(true);
+        kutuyu_temizle(&self.robot_olay_liste);
+        kutuyu_temizle(&self.robot_kaybolan_liste);
+
+        let uyan = ana_uyan_ros_olaylari(ros_olaylari, k);
+        self.robot_dusus_yok.set_visible(uyan.is_empty());
+        self.robot_olay_liste.set_visible(!uyan.is_empty());
+
+        for olay in uyan {
+            let kutu = gtk::Box::new(gtk::Orientation::Vertical, 4);
+            kutu.add_css_class("neden-satir");
+
+            let sure_sn = olay
+                .dusus
+                .bitis_ms
+                .saturating_sub(olay.dusus.baslangic_ms)
+                / 1000;
+            let baslik = gtk::Label::new(None);
+            baslik.set_text(&doldur(
+                m.gecmis_robot_dusus_satir,
+                &[
+                    ("topic", &olay.dusus.topic),
+                    ("beklenen", &hz_bicimle(olay.dusus.beklenen_hz, self.dil)),
+                    ("en_dusuk", &hz_bicimle(olay.dusus.en_dusuk_hz, self.dil)),
+                    ("sure", &sure(sure_sn.max(1), self.dil)),
+                ],
+            ));
+            baslik.set_xalign(0.0);
+            baslik.set_wrap(true);
+            baslik.add_css_class("kenar-baslik");
+            baslik.add_css_class("sayisal");
+            kutu.append(&baslik);
+
+            let eslik_baslik = gtk::Label::new(None);
+            eslik_baslik.set_text(m.gecmis_robot_eslik_baslik);
+            eslik_baslik.set_xalign(0.0);
+            eslik_baslik.add_css_class("soluk-yazi");
+            kutu.append(&eslik_baslik);
+
+            if olay.eslik_edenler.is_empty() {
+                let yok = gtk::Label::new(None);
+                yok.set_text(m.gecmis_robot_eslik_yok);
+                yok.set_xalign(0.0);
+                yok.set_wrap(true);
+                yok.add_css_class("soluk-yazi");
+                kutu.append(&yok);
+            } else {
+                for e in &olay.eslik_edenler {
+                    let mut satir_metin = eslik_turu_cumlesi(e.tur, e.program.as_deref(), m);
+                    let kanit = eslik_kanit_metni(e, self.dil, m);
+                    if !kanit.is_empty() {
+                        satir_metin.push_str(" — ");
+                        satir_metin.push_str(&kanit);
+                    }
+                    if e.onceden_de_vardi {
+                        satir_metin.push_str(" (");
+                        satir_metin.push_str(m.gecmis_robot_onceden_vardi);
+                        satir_metin.push(')');
+                    }
+                    let etiket = gtk::Label::new(None);
+                    etiket.set_text(&satir_metin);
+                    etiket.set_xalign(0.0);
+                    etiket.set_wrap(true);
+                    etiket.add_css_class("sayisal");
+                    kutu.append(&etiket);
+                }
+            }
+
+            self.robot_olay_liste.append(&kutu);
+        }
+
+        if let Some(ros) = k.ros.as_ref().filter(|r| !r.kaybolanlar.is_empty()) {
+            self.robot_kaybolan_kutu.set_visible(true);
+            for d in &ros.kaybolanlar {
+                let satir = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+                let ad = gtk::Label::new(None);
+                ad.set_text(&d.ad);
+                ad.set_xalign(0.0);
+                ad.set_hexpand(true);
+                ad.set_ellipsize(pango::EllipsizeMode::End);
+
+                let saat = gtk::Label::new(None);
+                saat.set_text(&saat_dakika_saniye_bicimle(d.son_gorulme_ms));
+                saat.set_xalign(1.0);
+                saat.add_css_class("soluk-yazi");
+                saat.add_css_class("sayisal");
+
+                satir.append(&ad);
+                satir.append(&saat);
+                self.robot_kaybolan_liste.append(&satir);
+            }
+        } else {
+            self.robot_kaybolan_kutu.set_visible(false);
         }
     }
 }

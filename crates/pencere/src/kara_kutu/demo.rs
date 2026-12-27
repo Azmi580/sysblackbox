@@ -1,7 +1,7 @@
 //! `--demo` ve `--demo-sorun` kipleri için belirlenimli, boşluklu ve teşhis üreten
 //! kara kutu geçmiş verisi üreteci. Gerçek dosya veya sokete dokunmaz.
 
-use ortak::kayit::{Deger, GpuKaydi, Katman, Kayit, Program};
+use ortak::kayit::{Deger, GpuKaydi, Hiz, Katman, KaybolanDugum, Kayit, Program, RosKaydi, TopicKaydi};
 
 use super::{Aralik, ZamanKaydi};
 
@@ -88,6 +88,53 @@ pub fn demo_verisi_uret(aralik: Aralik, simdi_ms: u64, sorun_kipi: bool) -> Vec<
             demo_programlar(olay, gib)
         } else {
             Vec::new()
+        };
+
+        let ros_kaydi = {
+            let lidar_hz = if matches!(olay, DemoOlay::Isinma) {
+                Hiz {
+                    ort: 5.5 + (f.sin() * 0.2),
+                    en_az: 4.9,
+                }
+            } else {
+                Hiz {
+                    ort: 10.0 + (f.sin() * 0.12),
+                    en_az: 9.7,
+                }
+            };
+            let odom_hz = Hiz {
+                ort: 50.0 + (f.cos() * 0.4),
+                en_az: 49.2,
+            };
+            let kaybolanlar = if matches!(olay, DemoOlay::Isinma) && faz % 12 == 0 {
+                vec![KaybolanDugum {
+                    ad: "/robot/batarya_izleyici".to_owned(),
+                    son_gorulme_ms: zaman_ms.saturating_sub(sure_ms / 2),
+                }]
+            } else {
+                Vec::new()
+            };
+            Some(RosKaydi {
+                topicler: vec![
+                    TopicKaydi {
+                        ad: "/robot/tarama".to_owned(),
+                        hz: Some(lidar_hz),
+                        yas_ms: Some(Deger::tek(if matches!(olay, DemoOlay::Isinma) {
+                            38.0
+                        } else {
+                            4.2
+                        })),
+                    },
+                    TopicKaydi {
+                        ad: "/robot/odom".to_owned(),
+                        hz: Some(odom_hz),
+                        yas_ms: Some(Deger::tek(1.3)),
+                    },
+                ],
+                kaybolanlar,
+                kaybolan_fazla: 0,
+                ..Default::default()
+            })
         };
 
         let kayit = Kayit {
@@ -180,6 +227,7 @@ pub fn demo_verisi_uret(aralik: Aralik, simdi_ms: u64, sorun_kipi: bool) -> Vec<
             }],
             programlar,
             program_sure_ms: if program_var { sure_ms } else { 0 },
+            ros: ros_kaydi,
             ..Default::default()
         };
 

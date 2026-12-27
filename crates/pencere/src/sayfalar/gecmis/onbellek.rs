@@ -35,7 +35,7 @@ impl SeyreltmeOnbellegi {
         self.disk_tavan_bayt_sn = 1_000_000.0;
         self.ag_indirme = (Vec::new(), false);
         self.ag_yukleme = (Vec::new(), false);
-        self.ag_tavan_bayt_sn = 64.0 * 1024.0;
+        self.ag_tavan_bayt_sn = 100_000.0;
     }
 
     pub fn hazirla(&mut self, veri: &GrafikVerisi, genislik: i32) {
@@ -97,7 +97,7 @@ impl SeyreltmeOnbellegi {
         let ham_ay = seriyi_parcala(k, a, |r| r.ag_yukleme_sn);
         self.ag_indirme = parcalari_seyrelt(&ham_ai, bas, son, sutun);
         self.ag_yukleme = parcalari_seyrelt(&ham_ay, bas, son, sutun);
-        self.ag_tavan_bayt_sn = cift_tavan(&self.ag_indirme.0, &self.ag_yukleme.0, 64.0 * 1024.0);
+        self.ag_tavan_bayt_sn = cift_tavan(&self.ag_indirme.0, &self.ag_yukleme.0, 100_000.0);
     }
 }
 

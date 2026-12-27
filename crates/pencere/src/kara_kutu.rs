@@ -13,8 +13,9 @@ use karsilastirma::KarsilastirmaAraligi;
 
 use std::path::Path;
 
-use ortak::ayar::{Ayar, KaraKutuAyari};
+use ortak::ayar::{Ayar, KaraKutuAyari, TeshisAyari};
 use ortak::kayit::{birlestir, dosyalar, ilk_zaman, oku, Deger, Katman, Kayit, Program};
+use ortak::teshis::ros::{ros_olaylari, RosOlayi};
 use ortak::teshis::{teshis, Sonuc};
 
 /// Geçmiş sayfasındaki zaman aralığı seçimi.
@@ -123,6 +124,8 @@ pub struct YuklenenVeri {
     pub birlesik: Option<Kayit>,
     /// `(gpu_sirasi, gpu_adi)` çiftleri — aynı adlı iki kartı ayrı tutar.
     pub gpu_anahtarlari: Vec<(usize, String)>,
+    pub ros_var: bool,
+    pub ros_olaylari: Vec<RosOlayi>,
     pub kayit_kapali_notu: bool,
 }
 
@@ -465,11 +468,37 @@ pub fn bellek_yuzde(k: &Kayit) -> Option<Deger> {
     })
 }
 
-/// Aralık üst sonuç kartı için kaydedilen süre, ortalama/tepe değerler, birleşik özet
-/// ve en yoğun anı tek geçişte hesaplar.
-pub fn aralik_ozeti_ve_birlesik(kayitlar: &[ZamanKaydi]) -> (AralikOzeti, Option<Kayit>) {
+/// Kayıt listesi için tüm ağır özet hesaplarını (ve varsa ROS olaylarını) tek seferde paketler.
+pub fn yuklenen_veri_hazirla(
+    kayitlar: Vec<ZamanKaydi>,
+    kayit_kapali_notu: bool,
+    teshis_ayari: &TeshisAyari,
+) -> YuklenenVeri {
     let ham: Vec<Kayit> = kayitlar.iter().map(|z| z.kayit.clone()).collect();
-    let birlesik = birlestir(&ham);
+    let (ozet, birlesik) = aralik_ozeti_ve_birlesik_ham(&kayitlar, &ham);
+    let gpu_anahtarlari = gpu_anahtarlari(&kayitlar);
+    let ros_var = ham.iter().any(|k| k.ros.is_some());
+    let ros_olay_listesi = if ros_var {
+        ros_olaylari(&ham, teshis_ayari)
+    } else {
+        Vec::new()
+    };
+    YuklenenVeri {
+        kayitlar,
+        ozet,
+        birlesik,
+        gpu_anahtarlari,
+        ros_var,
+        ros_olaylari: ros_olay_listesi,
+        kayit_kapali_notu,
+    }
+}
+
+fn aralik_ozeti_ve_birlesik_ham(
+    kayitlar: &[ZamanKaydi],
+    ham: &[Kayit],
+) -> (AralikOzeti, Option<Kayit>) {
+    let birlesik = birlestir(ham);
 
     let kaydedilen_ms = kayitlar
         .iter()
@@ -510,19 +539,6 @@ pub fn aralik_ozeti_ve_birlesik(kayitlar: &[ZamanKaydi]) -> (AralikOzeti, Option
         },
         birlesik,
     )
-}
-
-/// Kayıt listesi için tüm ağır özet hesaplarını tek seferde paketler.
-pub fn yuklenen_veri_hazirla(kayitlar: Vec<ZamanKaydi>, kayit_kapali_notu: bool) -> YuklenenVeri {
-    let (ozet, birlesik) = aralik_ozeti_ve_birlesik(&kayitlar);
-    let gpu_anahtarlari = gpu_anahtarlari(&kayitlar);
-    YuklenenVeri {
-        kayitlar,
-        ozet,
-        birlesik,
-        gpu_anahtarlari,
-        kayit_kapali_notu,
-    }
 }
 
 /// Seçilen anda biten, boşluğu aşmayan dilim üzerinden teşhis çalıştırır.
@@ -653,7 +669,7 @@ pub fn klasorden_yukle(klasor: &Path, aralik: Aralik, simdi_ms: u64, ayar: &Ayar
     let birlesik = katmanlari_birlestir(aralik, ayrinti, ozet);
 
     if !birlesik.is_empty() {
-        return GecmisDurumu::Veri(yuklenen_veri_hazirla(birlesik, kapali_notu));
+        return GecmisDurumu::Veri(yuklenen_veri_hazirla(birlesik, kapali_notu, &ayar.teshis));
     }
 
     let herhangi_saglam = ayrinti_dosyalar

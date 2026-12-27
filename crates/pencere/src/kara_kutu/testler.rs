@@ -290,7 +290,7 @@ fn ayni_adli_iki_gpu_ayri_seri_ve_ozet_verir() {
     };
 
     let dizi = vec![kayit_uret(10, 20.0, 80.0), kayit_uret(20, 30.0, 90.0)];
-    let veri = yuklenen_veri_hazirla(dizi, false);
+    let veri = yuklenen_veri_hazirla(dizi, false, &ortak::ayar::Ayar::metinden("").teshis);
 
     assert_eq!(
         veri.gpu_anahtarlari,
@@ -405,5 +405,19 @@ fn demo_verisi_teshis_uretir_bosluk_icerir_ve_simdi_dolu() {
     assert!(
         bellek_bulundu,
         "Demo verisinde BellekBaskisi teşhisi bulunamadı"
+    );
+
+    // Demo verisi ısınma olayıyla aynı anda ROS hız düşüşü ve eşlik eden ısı kısması üretir.
+    let yuklenen = yuklenen_veri_hazirla(s24, false, &a.teshis);
+    assert!(yuklenen.ros_var);
+    assert!(
+        yuklenen.ros_olaylari.iter().any(|o| {
+            o.dusus.topic == "/robot/tarama"
+                && o.eslik_edenler
+                    .iter()
+                    .any(|e| e.tur == ortak::teshis::ros::EslikTuru::IsiKismasi)
+        }),
+        "Demo verisinde ısınma ile aynı anda ROS düşüşü bulunamadı: {:?}",
+        yuklenen.ros_olaylari
     );
 }

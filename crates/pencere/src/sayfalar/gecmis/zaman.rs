@@ -130,6 +130,8 @@ impl ZamanGorunumu {
             gv.kayitlar.shrink_to_fit();
             gv.birlesik = None;
             gv.gpu_anahtarlari.clear();
+            gv.ros_var = false;
+            gv.ros_olaylari.clear();
             gv.veri_surumu = gv.veri_surumu.wrapping_add(1);
         }
         self.grafikler.onbellegi_temizle();
@@ -269,6 +271,8 @@ impl ZamanGorunumu {
             gv.son_ms = simdi_ms;
             gv.gpu_anahtarlari = yuklenen.gpu_anahtarlari;
             gv.birlesik = yuklenen.birlesik;
+            gv.ros_var = yuklenen.ros_var;
+            gv.ros_olaylari = yuklenen.ros_olaylari;
             gv.kayitlar = yuklenen.kayitlar;
             if let Some(eski_ms) = gv.secilen_ms {
                 if eski_ms >= bas_ms && eski_ms <= simdi_ms {
@@ -282,8 +286,14 @@ impl ZamanGorunumu {
 
         if let Ok(gv) = self.grafik_veri.try_borrow() {
             self.grafikler.baslik_degerlerini_guncelle(&gv);
-            self.secilen_an
-                .guncelle(&gv.kayitlar, gv.secilen_ms, gv.secim_sonucu, ayar);
+            self.secilen_an.guncelle(
+                &gv.kayitlar,
+                gv.secilen_ms,
+                gv.secim_sonucu,
+                gv.ros_var,
+                &gv.ros_olaylari,
+                ayar,
+            );
         }
         self.grafikler.ciz();
     }
@@ -311,8 +321,14 @@ impl ZamanGorunumu {
 
         if let Ok(gv) = self.grafik_veri.try_borrow() {
             self.grafikler.baslik_degerlerini_guncelle(&gv);
-            self.secilen_an
-                .guncelle(&gv.kayitlar, gv.secilen_ms, gv.secim_sonucu, ayar);
+            self.secilen_an.guncelle(
+                &gv.kayitlar,
+                gv.secilen_ms,
+                gv.secim_sonucu,
+                gv.ros_var,
+                &gv.ros_olaylari,
+                ayar,
+            );
         }
         self.grafikler.ciz();
     }

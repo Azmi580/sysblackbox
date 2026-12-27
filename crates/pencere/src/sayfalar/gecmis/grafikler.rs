@@ -10,6 +10,7 @@ use gtk::{gdk, glib, pango};
 use ortak::ayar::KaraKutuAyari;
 use ortak::kayit::Kayit;
 use ortak::metin::{doldur, metin, Dil, Metin};
+use ortak::teshis::ros::RosOlayi;
 
 use crate::bicim::{hiz, yuzde_tam};
 use crate::grafik::{zaman_ekseni_ciz, zaman_grafik_ciz, ZamanGrafikAyar, ZamanSerisi};
@@ -36,6 +37,8 @@ pub struct GrafikVerisi {
     pub secim_sonucu: Option<SecimSonucu>,
     /// `(sıra, ad)` çiftleriyle eşlenen ekran kartları (aynı adlı iki kart ayrı tutulur).
     pub gpu_anahtarlari: Vec<(usize, String)>,
+    pub ros_var: bool,
+    pub ros_olaylari: Vec<RosOlayi>,
     pub kara_kutu_ayari: KaraKutuAyari,
 }
 
@@ -51,6 +54,8 @@ impl GrafikVerisi {
             secilen_ms: None,
             secim_sonucu: None,
             gpu_anahtarlari: Vec::new(),
+            ros_var: false,
+            ros_olaylari: Vec::new(),
             kara_kutu_ayari: ayar,
         }
     }
@@ -363,7 +368,7 @@ impl GecmisGrafikler {
                 let Ok(mut ob) = onb.try_borrow_mut() else { return };
                 let palet = RenkPaleti::al(b.palet.get(), b.koyu.get());
                 ob.hazirla(&vr, w);
-                let tavan = ob.ag_tavan_bayt_sn.max(64.0 * 1024.0);
+                let tavan = ob.ag_tavan_bayt_sn.max(100_000.0);
                 let seriler = [
                     ZamanSerisi {
                         parcalar: &ob.ag_indirme.0,
@@ -380,7 +385,7 @@ impl GecmisGrafikler {
                     bas_ms: vr.bas_ms,
                     son_ms: vr.son_ms,
                     tavan: Some(tavan),
-                    min_tavan: 64.0 * 1024.0,
+                    min_tavan: 100_000.0,
                     tavan_etiketi: Some(hiz(tavan as u64, b.dil)),
                     secilen_ms: vr.secilen_ms,
                 };
