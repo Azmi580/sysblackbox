@@ -26,9 +26,6 @@ class SahteDugum:
     def get_namespace(self):
         return "/"
 
-    def get_fully_qualified_name(self):
-        return "/ben"
-
     def get_node_names_and_namespaces(self):
         return self.adlar
 
@@ -125,7 +122,7 @@ class Kapanis(unittest.TestCase):
 class Baslat(unittest.TestCase):
     """baslat.sh'nin kopyası sahte bir /opt/ros ile denenir."""
 
-    def calistir(self, kurulu, ros1=True, **ortam):
+    def calistir(self, kurulu, ros1=True, ayar=None, **ortam):
         with tempfile.TemporaryDirectory() as d:
             for ad in kurulu:
                 os.makedirs(f"{d}/opt/{ad}")
@@ -143,14 +140,33 @@ class Baslat(unittest.TestCase):
                 os.mkdir(f"{d}/ros1")
                 with open(f"{d}/ros1/baslat.sh", "w") as f:
                     f.write('echo ros1 "$@"\n')
+            os.makedirs(f"{d}/.config/sysblackbox")
+            if ayar is not None:
+                with open(f"{d}/.config/sysblackbox/ayar.yaml", "w") as f:
+                    f.write(ayar)
             s = subprocess.run(["/bin/sh", f"{d}/ros/baslat.sh", "--ayar", "x y"], capture_output=True, text=True,
-                               env={"PATH": "/usr/bin:/bin", **ortam})
+                               env={"PATH": "/usr/bin:/bin", "HOME": d, **ortam})
             return s.stdout.strip(), s.stderr
 
     def test_en_yeni_secilir(self):
         self.assertEqual(self.calistir(["humble"])[0], "kopru humble --ayar x y")
         self.assertEqual(self.calistir(["humble", "jazzy", "noetic"])[0], "kopru jazzy --ayar x y")
         self.assertEqual(self.calistir(["humble", "jazzy", "lyrical"])[0], "kopru lyrical --ayar x y")
+
+        self.assertEqual(self.calistir(["foxy", "noetic"])[0], "kopru foxy --ayar x y")
+        self.assertEqual(self.calistir(["jazzy", "kilted", "rolling"])[0], "kopru kilted --ayar x y")
+
+    def test_ayar_hepsinden_once_gelir(self):
+        def sec(deger, **k):
+            return self.calistir(["foxy", "noetic"], ayar=f"kara_kutu:\n  ros_dagitimi: {deger}\n", **k)
+        self.assertEqual(sec("noetic")[0], "ros1 --ayar x y")
+        self.assertEqual(sec('"noetic"  # açıklama', ROS_DISTRO="foxy", AMENT_PREFIX_PATH="/x")[0], "ros1 --ayar x y")
+        self.assertEqual(sec("foxy", ROS_DISTRO="noetic", ROS_PACKAGE_PATH="/x")[0], "kopru foxy --ayar x y")
+        for gecersiz in ("", "../foxy", "$(id)", "noetic; id"):
+            self.assertEqual(sec(gecersiz)[0], "kopru foxy --ayar x y")
+        cikti, hata = sec("humble")
+        self.assertEqual(cikti, "kopru foxy --ayar x y")
+        self.assertIn("humble", hata)
 
     def test_yuklu_ortama_uyulur(self):
         cikti, hata = self.calistir(["humble", "jazzy"], ROS_DISTRO="humble", AMENT_PREFIX_PATH="/x")

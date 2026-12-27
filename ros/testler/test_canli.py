@@ -84,7 +84,7 @@ class Canli(unittest.TestCase):
         pid = {ad: p.pid for ad, p in self.surecler.items()}
 
         # Node'lar ve süreçleri
-        d = self.dugum(SABIT, lambda d: d["pid"] and "/deneme/nokta" in d["yayinlar"])
+        d = self.dugum(SABIT, lambda d: d["pid"] and "/deneme/nokta" in d["yayinlar"] and d["servisler"])
         self.assertEqual((d["uzay"], d["pid"], d["kesinlik"], d["surec"]),
                          ("/deneme", pid["sabit"], "kesin", "calisiyor"))
         self.assertTrue(any(s.endswith("/get_parameters") for s in d["servisler"]))
@@ -131,7 +131,8 @@ class Canli(unittest.TestCase):
         # QoS uyumsuzluğu bildirilir, köprü çalışmaya devam eder
         def topic(v, ad):
             return next((t for t in v["topicler"] if t["ad"] == ad), None)
-        v = self.bekle("topicler", lambda v: (topic(v, "/deneme/uyumsuz") or {}).get("qos_uyumsuz"))
+        v = self.bekle("topicler", lambda v: (topic(v, "/deneme/uyumsuz") or {}).get("qos_uyumsuz")
+                       and topic(v, "/deneme/nokta"))
         self.assertEqual(topic(v, "/deneme/uyumsuz")["abone_sayisi"], 1)
         self.assertFalse(topic(v, "/deneme/nokta")["qos_uyumsuz"])
 

@@ -10,7 +10,9 @@ satır başına bir JSON komut okur. Log yalnız stderr'e gider.
   Yine de düz metin olarak gösterilmeli.
 - stdin kapanınca veya SIGTERM/SIGINT gelince köprü çıkar; takılırsa (ör. stdout okunmuyorsa) 3 saniye sonra
   kendini kapatır.
-- `baslat.sh` yüklü ROS ortamına uyar; yoksa kurulu en yeni ROS 2'yi, yalnız Noetic varsa ROS 1 köprüsünü başlatır.
+- `baslat.sh` ROS'u şu sırayla seçer: kullanıcının `ayar.yaml` dosyasındaki `ros_dagitimi`, yüklü ortam, `ROS_DISTRO`,
+  kurulu en yeni ROS 2, Noetic. Noetic seçilirse ROS 1 köprüsü başlar.
+- Denenen dağıtımlar: [konteyner/SONUCLAR.md](../konteyner/SONUCLAR.md). Foxy'nin eksikleri `eski_rclpy.py` içindedir.
 - Ayarlar `varsayilan.yaml` içindedir; `--ayar DOSYA` ile değiştirilir.
 
 ## Komutlar (stdin)
