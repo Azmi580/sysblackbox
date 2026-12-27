@@ -92,7 +92,7 @@ impl Izleyici {
     /// sessizlik süresi dolunca söylenir.
     fn ekle(&mut self, k: Kayit, gecen: Duration) -> Vec<Sonuc> {
         self.kayitlar.push(k);
-        self.fazlayi_at();
+        son_sureyi_tut(&mut self.kayitlar, self.teshis.pencere_sn);
         let mut sonuclar = teshis(&self.kayitlar, &self.teshis);
         // Bilgi arıza değildir: ör. oyun oynarken kartın dolu olması beklenir.
         sonuclar.retain(|s| s.onem > Onem::Bilgi);
@@ -111,18 +111,18 @@ impl Izleyici {
         });
         sonuclar
     }
+}
 
-    fn fazlayi_at(&mut self) {
-        let pencere_ms = self.teshis.pencere_sn * 1000;
-        let mut sure = 0;
-        let kalan = self.kayitlar.iter().rev().take_while(|k| {
-            let gerekli = sure < pencere_ms;
-            sure += k.sure_ms;
-            gerekli
-        });
-        let fazla = self.kayitlar.len() - kalan.count();
-        self.kayitlar.drain(..fazla);
-    }
+/// Sondan geriye `pencere_sn` kadar süreyi kapsayan kayıtlar kalır.
+pub fn son_sureyi_tut(kayitlar: &mut Vec<Kayit>, pencere_sn: u64) {
+    let mut sure = 0;
+    let kalan = kayitlar.iter().rev().take_while(|k| {
+        let gerekli = sure < pencere_sn * 1000;
+        sure += k.sure_ms;
+        gerekli
+    });
+    let fazla = kayitlar.len() - kalan.count();
+    kayitlar.drain(..fazla);
 }
 
 /// Her sorun bir satır, en önemlisi başta.
@@ -130,7 +130,7 @@ fn govde(m: &Metin, sorunlar: &[Sonuc]) -> String {
     sorunlar.iter().map(|s| cumle(m, s)).collect::<Vec<_>>().join("\n")
 }
 
-fn cumle(m: &Metin, s: &Sonuc) -> String {
+pub fn cumle(m: &Metin, s: &Sonuc) -> String {
     match (s.tur, &s.program) {
         (Tur::BellekBaskisi, _) => m.teshis_tur_bellek_baskisi.into(),
         (Tur::CpuIsinma, _) => m.teshis_tur_cpu_isinma.into(),

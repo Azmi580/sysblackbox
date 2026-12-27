@@ -145,8 +145,11 @@ fn calis(gecikmeli: bool) -> Result<(), Box<dyn Error>> {
         if let Some(k) = &mut kara_kutu {
             let gecen = baslangic.elapsed();
             let ros = ros.as_mut().and_then(|r| r.al());
-            if let (Some(kayit), Some(b)) = (k.ekle(&olcum, ros, gecen), &mut bildirimci) {
-                b.ekle(kayit, gecen);
+            if let Some(kayit) = k.ekle(&olcum, ros, gecen) {
+                ust_bar.kayit_ekle(&kayit, &ayar.teshis);
+                if let Some(b) = &mut bildirimci {
+                    b.ekle(kayit, gecen);
+                }
             }
         }
         son = Some(olcum);

@@ -1,4 +1,5 @@
-//! Oturum D-Bus'ı ölüp aynı adreste geri gelince üst bar ögeleri yeniden kaydolmalı.
+//! Gerçek ajan, gerçek D-Bus: veri yolu ölüp dönünce ögeler yeniden kaydolmalı; pencere kurulu değilken menü
+//! değerleri göstermeli.
 //! Kendi veri yolunu kurar; kullanıcının oturumuna dokunmaz.
 
 use std::path::{Path, PathBuf};
@@ -47,6 +48,11 @@ fn sor(adres: &str, girdiler: &[&str]) -> String {
 
 /// Kayıtlı ögelerin kimlikleri.
 fn ogeler(adres: &str) -> Vec<String> {
+    kayitlar(adres).into_iter().map(|(_, kimlik)| kimlik).collect()
+}
+
+/// (D-Bus adı, kimlik)
+fn kayitlar(adres: &str) -> Vec<(String, String)> {
     let adlar = sor(adres, &["--dest=org.freedesktop.DBus", "/", "org.freedesktop.DBus.ListNames"]);
     let tirnakli = |m: &str| m.split('"').nth(1).map(str::to_owned);
     adlar
@@ -57,7 +63,8 @@ fn ogeler(adres: &str) -> Vec<String> {
             let ozellik = ["string:org.kde.StatusNotifierItem", "string:Id"];
             let hedef = format!("--dest={ad}");
             let yontem = "org.freedesktop.DBus.Properties.Get";
-            tirnakli(&sor(adres, &[&hedef, "/StatusNotifierItem", yontem, ozellik[0], ozellik[1]]))
+            let kimlik = tirnakli(&sor(adres, &[&hedef, "/StatusNotifierItem", yontem, ozellik[0], ozellik[1]]))?;
+            Some((ad, kimlik))
         })
         .collect()
 }
@@ -96,4 +103,48 @@ fn veri_yolu_olup_donunce_ogeler_yeniden_kaydolur() {
     drop(yol);
     let _yeni_yol = veri_yolu(&g.0).unwrap();
     bekle("yeniden kayıt", || Some(ogeler(&adres)).filter(|o| islemci(o)));
+}
+
+#[test]
+fn pencere_yokken_menu_degerleri_gosterir() {
+    if Path::new("/usr/bin/sysblackbox").exists() {
+        eprintln!("pencere kurulu, deneme atlandı");
+        return;
+    }
+    let g = Gecici(std::env::temp_dir().join(format!("sysblackbox-menu-{}", std::process::id())));
+    std::fs::create_dir(&g.0).unwrap();
+    let Some(_yol) = veri_yolu(&g.0) else {
+        eprintln!("dbus-daemon yok, deneme atlandı");
+        return;
+    };
+    let adres = format!("unix:path={}", g.0.join("yol").display());
+    // Derleme klasöründe ajanın yanında pencere de olabilir; ajan tek başına bir klasöre kopyalanır.
+    let ajan = g.0.join("sysblackbox-agent");
+    std::fs::copy(env!("CARGO_BIN_EXE_sysblackbox-agent"), &ajan).unwrap();
+    std::fs::create_dir(g.0.join("sysblackbox.d")).unwrap();
+    let baslat = || {
+        Command::new(&ajan)
+            .env("DBUS_SESSION_BUS_ADDRESS", &adres)
+            .envs(["XDG_RUNTIME_DIR", "XDG_STATE_HOME", "XDG_CONFIG_HOME"].map(|a| (a, g.0.join("sysblackbox.d"))))
+            .env("LC_ALL", "C.UTF-8")
+            .stderr(Stdio::null())
+            .spawn()
+    };
+    let _ajan = Surec(baslat().unwrap());
+    let ad = bekle("kayıt", || kayitlar(&adres).into_iter().find(|(_, k)| k == "sysblackbox-cpu")).0;
+    let hedef = format!("--dest={ad}");
+    let menu = || {
+        // Masaüstünün yaptığı sıra: menü açılırken haber verilir, sonra yerleşim okunur.
+        sor(&adres, &[&hedef, "/MenuBar", "com.canonical.dbusmenu.AboutToShow", "int32:0"]);
+        let yontem = "com.canonical.dbusmenu.GetLayout";
+        sor(&adres, &[&hedef, "/MenuBar", yontem, "int32:0", "int32:-1", "array:string:label,enabled"])
+    };
+    let m = menu();
+    assert!(m.contains("Processor: usage ") && m.contains("Memory: usage ") && !m.contains("Open panel"), "{m}");
+    // Çift tık ajanı düşürmez, süreç açmaz.
+    sor(&adres, &[&hedef, "/StatusNotifierItem", "org.kde.StatusNotifierItem.Activate", "int32:0", "int32:0"]);
+
+    std::fs::write(g.0.join("sysblackbox"), "").unwrap();
+    let m = menu();
+    assert!(m.contains("Open panel") && !m.contains("Memory: usage "), "{m}");
 }
