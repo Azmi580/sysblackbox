@@ -5,10 +5,11 @@
 
 use std::collections::{HashMap, HashSet, VecDeque};
 
-use ortak::ayar::Ayar;
-use ortak::olcum::{AjanSatiri, Olcum};
+use ortak::ayar::{Ayar, GpuSecimi};
+use ortak::olcum::{AjanSatiri, GpuEki, Olcum, TamSatir};
 
 use crate::bicim::{oran, temiz_negatif_olmayan, temiz_sonlu, temiz_yuzde};
+use crate::veri::{gpu_eklerini_esle, gpu_kimligi};
 
 /// Aşırı büyük/bozuk veri yüklerine karşı koruyucu üst sınırlar.
 pub const EN_COK_CEKIRDEK: usize = 128;
@@ -18,11 +19,11 @@ pub const EN_COK_GPU: usize = 8;
 pub const EN_COK_GPU_ISLEM: usize = 64;
 pub const EN_COK_AG: usize = 32;
 
-/// Sabit kapasiteli sayısal halka tampon.
+/// Sabit kapasiteli sayısal halka tampon (`None` öğeleri ölçüm boşluğunu gösterir).
 #[derive(Debug, Clone)]
 pub struct HalkaTampon {
     kapasite: usize,
-    veriler: VecDeque<f32>,
+    veriler: VecDeque<Option<f32>>,
 }
 
 impl HalkaTampon {
@@ -40,7 +41,15 @@ impl HalkaTampon {
         if self.veriler.len() >= self.kapasite {
             self.veriler.pop_front();
         }
-        self.veriler.push_back(temiz);
+        self.veriler.push_back(Some(temiz));
+    }
+
+    /// Ölçüm alınmayan an (ör. uyuyan ekran kartı) için boşluk ekler; grafikte 0 çizilmez.
+    pub fn bosluk_ekle(&mut self) {
+        if self.veriler.len() >= self.kapasite {
+            self.veriler.pop_front();
+        }
+        self.veriler.push_back(None);
     }
 
     pub fn kapasite(&self) -> usize {
@@ -51,13 +60,14 @@ impl HalkaTampon {
         self.veriler.len()
     }
 
-    pub fn iter(&self) -> std::collections::vec_deque::Iter<'_, f32> {
+    pub fn iter_secenek(&self) -> std::collections::vec_deque::Iter<'_, Option<f32>> {
         self.veriler.iter()
     }
 
     pub fn en_buyuk(&self) -> f32 {
         self.veriler
             .iter()
+            .flatten()
             .copied()
             .fold(0.0_f32, |en, v| if v > en { v } else { en })
     }
@@ -125,7 +135,10 @@ pub struct Gecmis {
     pub takas_yuzde: HalkaTampon,
     pub disk_toplam_hiz: HalkaTampon,
     pub diskler: Vec<(String, DiskGecmis)>,
-    pub gpular: Vec<(String, GpuGecmis)>,
+    pub gpular: HashMap<String, GpuGecmis>,
+    gpu_sirasi: Vec<String>,
+    gpu_ekleri_son: Vec<GpuEki>,
+    secili_gpu_kimligi: Option<String>,
     pub ag_toplam_hiz: HalkaTampon,
     pub aglar: HashMap<String, AgGecmis>,
 }
@@ -146,16 +159,43 @@ impl Gecmis {
             takas_yuzde: HalkaTampon::yeni(kapasite),
             disk_toplam_hiz: HalkaTampon::yeni(kapasite),
             diskler: Vec::new(),
-            gpular: Vec::new(),
+            gpular: HashMap::new(),
+            gpu_sirasi: Vec::new(),
+            gpu_ekleri_son: Vec::new(),
+            secili_gpu_kimligi: None,
             ag_toplam_hiz: HalkaTampon::yeni(kapasite),
             aglar: HashMap::new(),
         }
     }
 
+    /// Tam ajan satırını (`Olcum` + `gpu_ekleri` + ağ arayüzleri) halka tamponlara kaydeder.
+    pub fn kaydet_tam_satir(&mut self, tam: &TamSatir, gpu_secimi: GpuSecimi) {
+        self.kaydet_olcum_eklerle(&tam.satir.ajan.olcum, &tam.gpu_ekleri, gpu_secimi);
+        self.kaydet_ag(&tam.satir);
+    }
+
+    /// Ayar değiştiğinde seçili GPU kimliğini son bilinen kart listesine göre günceller.
+    pub fn secili_gpu_guncelle(&mut self, gpu_secimi: GpuSecimi) {
+        if self.gpu_sirasi.is_empty() {
+            self.secili_gpu_kimligi = None;
+        } else {
+            let indeks = gpu_secimi.sec(&self.gpu_ekleri_son);
+            self.secili_gpu_kimligi = self
+                .gpu_sirasi
+                .get(indeks)
+                .or_else(|| self.gpu_sirasi.first())
+                .cloned();
+        }
+    }
+
     /// Ajan satırını (`Olcum` + ağ arayüzleri) halka tamponlara kaydeder.
+    #[cfg(test)]
     pub fn kaydet_satir(&mut self, satir: &AjanSatiri) {
         self.kaydet(&satir.ajan.olcum);
+        self.kaydet_ag(satir);
+    }
 
+    fn kaydet_ag(&mut self, satir: &AjanSatiri) {
         let adet = satir.ag.len().min(EN_COK_AG);
         let aktif_adlar: HashSet<&str> = satir.ag[..adet].iter().map(|a| a.ad.as_str()).collect();
         // Giden arayüzlerin geçmişi silinir; yeni gelen başka arayüze asla yapışmaz.
@@ -182,7 +222,17 @@ impl Gecmis {
     }
 
     /// Yeni ölçümü bütün bileşenlerin halka tamponlarına kaydeder.
+    #[cfg(test)]
     pub fn kaydet(&mut self, olcum: &Olcum) {
+        self.kaydet_olcum_eklerle(olcum, &[], GpuSecimi::Otomatik);
+    }
+
+    fn kaydet_olcum_eklerle(
+        &mut self,
+        olcum: &Olcum,
+        ham_ekler: &[GpuEki],
+        gpu_secimi: GpuSecimi,
+    ) {
         self.cpu_toplam.ekle(temiz_yuzde(olcum.cpu.kullanim_yuzde));
 
         // Çekirdekler
@@ -251,37 +301,65 @@ impl Gecmis {
         }
         self.disk_toplam_hiz.ekle(toplam_disk_hiz as f32);
 
-        // GPU'lar
+        // GPU'lar (kimliğe göre saklanır; kart gelip gidince grafikler karışmaz)
         let gpu_sayisi = olcum.gpular.len().min(EN_COK_GPU);
-        let yeni_gpu_adlari: Vec<String> = olcum.gpular[..gpu_sayisi]
+        let gpular_dilim = &olcum.gpular[..gpu_sayisi];
+        let ekler = gpu_eklerini_esle(gpular_dilim, ham_ekler);
+        let yeni_kimlikler: Vec<String> = gpular_dilim
             .iter()
+            .zip(&ekler)
             .enumerate()
-            .map(|(i, g)| format!("{i}:{}", g.ad))
+            .map(|(i, (g, e))| gpu_kimligi(i, g, e))
             .collect();
-        let gpu_degisti = self.gpular.len() != yeni_gpu_adlari.len()
-            || self
+        let aktif_kimlikler: HashSet<&str> = yeni_kimlikler.iter().map(String::as_str).collect();
+        self.gpular
+            .retain(|kimlik, _| aktif_kimlikler.contains(kimlik.as_str()));
+        self.gpu_sirasi = yeni_kimlikler;
+        self.gpu_ekleri_son = ekler;
+        self.secili_gpu_guncelle(gpu_secimi);
+
+        let kapasite = self.kapasite;
+        for (kimlik, (gpu, ek)) in self
+            .gpu_sirasi
+            .iter()
+            .zip(gpular_dilim.iter().zip(&self.gpu_ekleri_son))
+        {
+            let gg = self
                 .gpular
-                .iter()
-                .zip(&yeni_gpu_adlari)
-                .any(|((eski, _), yeni)| eski != yeni);
-        if gpu_degisti {
-            self.gpular = yeni_gpu_adlari
-                .into_iter()
-                .map(|ad| (ad, GpuGecmis::yeni(self.kapasite)))
-                .collect();
-        }
-        for ((_, gg), gpu) in self.gpular.iter_mut().zip(&olcum.gpular[..gpu_sayisi]) {
-            gg.kullanim
-                .ekle(gpu.kullanim_yuzde.map(|v| (v as f32).min(100.0)).unwrap_or(0.0));
-            gg.sicaklik
-                .ekle(gpu.sicaklik_c.and_then(|v| temiz_sonlu(v as f32)).unwrap_or(0.0));
-            gg.guc
-                .ekle(gpu.guc_w.and_then(temiz_negatif_olmayan).unwrap_or(0.0));
-            let vram_y = match (gpu.vram_kullanilan, gpu.vram_toplam) {
-                (Some(k), Some(t)) => (oran(k, t) * 100.0) as f32,
-                _ => 0.0,
+                .entry(kimlik.clone())
+                .or_insert_with(|| GpuGecmis::yeni(kapasite));
+            // Uyku ölçüm boşluğudur; sıfır çizilmez.
+            if ek.uykuda {
+                gg.kullanim.bosluk_ekle();
+                gg.sicaklik.bosluk_ekle();
+                gg.guc.bosluk_ekle();
+                gg.vram_yuzde.bosluk_ekle();
+                continue;
+            }
+            match gpu.kullanim_yuzde {
+                Some(v) => gg.kullanim.ekle((v as f32).min(100.0)),
+                None => gg.kullanim.bosluk_ekle(),
+            }
+            match gpu.sicaklik_c.and_then(|s| temiz_sonlu(s as f32)) {
+                Some(v) => gg.sicaklik.ekle(v),
+                None => gg.sicaklik.bosluk_ekle(),
+            }
+            match gpu.guc_w.and_then(temiz_negatif_olmayan) {
+                Some(w) => gg.guc.ekle(w),
+                None => gg.guc.bosluk_ekle(),
+            }
+            let bellek_yuzde = match (gpu.vram_kullanilan, gpu.vram_toplam) {
+                (Some(k), Some(t)) if t > 0 => Some((oran(k, t) * 100.0) as f32),
+                _ if ek.paylasimli => match (ek.paylasimli_kullanilan, ek.paylasimli_toplam) {
+                    (Some(k), Some(t)) if t > 0 => Some((oran(k, t) * 100.0) as f32),
+                    _ => None,
+                },
+                _ => None,
             };
-            gg.vram_yuzde.ekle(vram_y);
+            match bellek_yuzde {
+                Some(y) => gg.vram_yuzde.ekle(y),
+                None => gg.vram_yuzde.bosluk_ekle(),
+            }
         }
     }
 
@@ -293,6 +371,9 @@ impl Gecmis {
         self.disk_toplam_hiz.temizle();
         self.diskler.clear();
         self.gpular.clear();
+        self.gpu_sirasi.clear();
+        self.gpu_ekleri_son.clear();
+        self.secili_gpu_kimligi = None;
         self.ag_toplam_hiz.temizle();
         self.aglar.clear();
     }
@@ -305,8 +386,15 @@ impl Gecmis {
         self.diskler.get(indeks).map(|(_, d)| d)
     }
 
-    pub fn gpu_gecmisi(&self, indeks: usize) -> Option<&GpuGecmis> {
-        self.gpular.get(indeks).map(|(_, g)| g)
+    pub fn gpu_gecmisi_secili(&self) -> Option<&GpuGecmis> {
+        self.secili_gpu_kimligi
+            .as_deref()
+            .and_then(|k| self.gpular.get(k))
+            .or_else(|| self.gpu_sirasi.first().and_then(|k| self.gpular.get(k)))
+    }
+
+    pub fn gpu_gecmisi_kimlikle(&self, kimlik: &str) -> Option<&GpuGecmis> {
+        self.gpular.get(kimlik)
     }
 
     pub fn ag_gecmisi(&self, ad: &str) -> Option<&AgGecmis> {
@@ -320,15 +408,16 @@ mod testler {
     use ortak::olcum::{Bellek, Cekirdek, Cpu, Disk, Gpu};
 
     #[test]
-    fn halka_tampon_kapasite_ve_nan() {
-        let mut h = HalkaTampon::yeni(3);
+    fn halka_tampon_kapasite_nan_ve_bosluk() {
+        let mut h = HalkaTampon::yeni(4);
         h.ekle(10.0);
         h.ekle(f32::NAN);
+        h.bosluk_ekle();
         h.ekle(30.0);
         h.ekle(40.0);
-        let liste: Vec<f32> = h.iter().copied().collect();
-        assert_eq!(liste, vec![0.0, 30.0, 40.0]);
-        assert_eq!(h.uzunluk(), 3);
+        let liste: Vec<Option<f32>> = h.iter_secenek().copied().collect();
+        assert_eq!(liste, vec![Some(0.0), None, Some(30.0), Some(40.0)]);
+        assert_eq!(h.uzunluk(), 4);
         assert_eq!(h.en_buyuk(), 40.0);
     }
 
@@ -379,10 +468,22 @@ mod testler {
         };
         g.kaydet_satir(&s2);
         assert!(g.ag_gecmisi("enp4s0").is_none());
-        let wifi: Vec<f32> = g.ag_gecmisi("wlp3s0").unwrap().indirme.iter().copied().collect();
-        let usb: Vec<f32> = g.ag_gecmisi("usb0").unwrap().indirme.iter().copied().collect();
-        assert_eq!(wifi, vec![1_000.0, 2_000.0]);
-        assert_eq!(usb, vec![5_000.0]);
+        let wifi: Vec<Option<f32>> = g
+            .ag_gecmisi("wlp3s0")
+            .unwrap()
+            .indirme
+            .iter_secenek()
+            .copied()
+            .collect();
+        let usb: Vec<Option<f32>> = g
+            .ag_gecmisi("usb0")
+            .unwrap()
+            .indirme
+            .iter_secenek()
+            .copied()
+            .collect();
+        assert_eq!(wifi, vec![Some(1_000.0), Some(2_000.0)]);
+        assert_eq!(usb, vec![Some(5_000.0)]);
     }
 
     #[test]
@@ -433,12 +534,110 @@ mod testler {
         assert_eq!(g.cekirdekler.len(), 2);
         assert_eq!(g.bellek_yuzde.en_buyuk(), 25.0);
         assert_eq!(g.disk_toplam_hiz.en_buyuk(), 800.0);
-        assert_eq!(g.gpu_gecmisi(0).unwrap().vram_yuzde.en_buyuk(), 25.0);
+        assert_eq!(g.gpu_gecmisi_secili().unwrap().vram_yuzde.en_buyuk(), 25.0);
 
         g.temizle();
         assert_eq!(g.cpu_toplam.uzunluk(), 0);
         assert!(g.cekirdekler.is_empty());
         assert!(g.diskler.is_empty());
         assert!(g.gpular.is_empty());
+    }
+
+    #[test]
+    fn gpu_pci_kimligi_kart_sira_degisince_gecmisi_karistirmaz_ve_uykuda_sifir_yazmaz() {
+        use ortak::olcum::{AjanOlcumu, GpuSatici};
+
+        let mut g = Gecmis::kapasiteyle(8);
+        let mut s1 = TamSatir::default();
+        s1.satir.ajan = AjanOlcumu {
+            olcum: Olcum {
+                gpular: vec![
+                    Gpu {
+                        ad: "AMD RX".to_owned(),
+                        kullanim_yuzde: Some(70),
+                        sicaklik_c: Some(68),
+                        ..Default::default()
+                    },
+                    Gpu {
+                        ad: "Intel UHD".to_owned(),
+                        kullanim_yuzde: Some(15),
+                        ..Default::default()
+                    },
+                ],
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        s1.gpu_ekleri = vec![
+            GpuEki {
+                satici: GpuSatici::Amd,
+                pci: "0000:03:00.0".to_owned(),
+                ..Default::default()
+            },
+            GpuEki {
+                satici: GpuSatici::Intel,
+                paylasimli: true,
+                pci: "0000:00:02.0".to_owned(),
+                ..Default::default()
+            },
+        ];
+        g.kaydet_tam_satir(&s1, GpuSecimi::Otomatik);
+
+        // Sıra değişsin ve AMD uykuya geçsin.
+        let mut s2 = TamSatir::default();
+        s2.satir.ajan = AjanOlcumu {
+            olcum: Olcum {
+                gpular: vec![
+                    Gpu {
+                        ad: "Intel UHD".to_owned(),
+                        kullanim_yuzde: Some(25),
+                        ..Default::default()
+                    },
+                    Gpu {
+                        ad: "AMD RX".to_owned(),
+                        ..Default::default()
+                    },
+                ],
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        s2.gpu_ekleri = vec![
+            GpuEki {
+                satici: GpuSatici::Intel,
+                paylasimli: true,
+                pci: "0000:00:02.0".to_owned(),
+                ..Default::default()
+            },
+            GpuEki {
+                satici: GpuSatici::Amd,
+                uykuda: true,
+                pci: "0000:03:00.0".to_owned(),
+                ..Default::default()
+            },
+        ];
+        g.kaydet_tam_satir(&s2, GpuSecimi::Otomatik);
+
+        let intel: Vec<Option<f32>> = g
+            .gpu_gecmisi_kimlikle("0000:00:02.0")
+            .unwrap()
+            .kullanim
+            .iter_secenek()
+            .copied()
+            .collect();
+        let amd: Vec<Option<f32>> = g
+            .gpu_gecmisi_kimlikle("0000:03:00.0")
+            .unwrap()
+            .kullanim
+            .iter_secenek()
+            .copied()
+            .collect();
+        assert_eq!(intel, vec![Some(15.0), Some(25.0)]);
+        // Uyuyan kartta 0 değil ölçüm boşluğu (None) kaydedilir.
+        assert_eq!(amd, vec![Some(70.0), None]);
+
+        // Seçili kart Intel yapılınca gpu_gecmisi_secili Intel'i verir.
+        g.secili_gpu_guncelle(GpuSecimi::Satici(GpuSatici::Intel));
+        assert_eq!(g.gpu_gecmisi_secili().unwrap().kullanim.en_buyuk(), 25.0);
     }
 }

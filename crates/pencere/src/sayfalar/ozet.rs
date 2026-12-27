@@ -23,7 +23,7 @@ use ortak::islem::uygulama::UygulamaDizini;
 use ortak::islem::IslemBilgisi;
 use ortak::kayit::{one_cikanlar, temiz_ad, Deger, Program};
 use ortak::metin::{doldur, metin, Dil, Metin};
-use ortak::olcum::Olcum;
+use ortak::olcum::{Gpu, GpuEki, Olcum, TamSatir};
 use ortak::teshis::{Kanit, Olcu, Onem, Sonuc, Tur};
 
 use crate::bicim::{bayt, hiz, oran, sicaklik, sure, temiz_sonlu, watt, yuzde_tam, yuzde_tamsayi};
@@ -38,7 +38,82 @@ use crate::sayfalar::{
     SayfaGrubu,
 };
 use crate::teshis_durum::{ozet_durumunu_sec, OzetDurumu, TeshisTamponu, YetersizNeden};
-use crate::veri::DemoKipi;
+use crate::veri::{gpu_eklerini_esle, DemoKipi};
+
+/// Özet sayfasındaki GPU kaynak kartının metin ve durum özeti.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OzetGpuKarti {
+    pub ana_deger: String,
+    pub ek_bilgi: String,
+    pub durum: Option<Durum>,
+}
+
+/// Özet sayfasındaki GPU kartı için `ayar.gpu_secimi` ile seçilen kartın görünümünü hesaplar.
+pub fn ozet_gpu_karti_hesapla(
+    gpular: &[Gpu],
+    ekler: &[GpuEki],
+    ayar: &Ayar,
+    dil: Dil,
+) -> Option<OzetGpuKarti> {
+    if gpular.is_empty() {
+        return None;
+    }
+    let m = metin(dil);
+    let eslenmis = gpu_eklerini_esle(gpular, ekler);
+    let secilen = ayar.gpu_secimi.sec(&eslenmis);
+    let gpu = gpular.get(secilen).unwrap_or(&gpular[0]);
+    let ek = eslenmis.get(secilen).unwrap_or(&eslenmis[0]);
+
+    let kart_adi = if gpular.len() > 1 {
+        let temiz = gpu.ad.trim();
+        Some(if temiz.is_empty() {
+            format!("GPU {secilen}")
+        } else {
+            temiz.to_owned()
+        })
+    } else {
+        None
+    };
+
+    if ek.uykuda {
+        return Some(OzetGpuKarti {
+            ana_deger: m.gpu_uykuda_rozet.to_owned(),
+            ek_bilgi: kart_adi.unwrap_or_default(),
+            durum: None,
+        });
+    }
+
+    let ana_deger = gpu
+        .kullanim_yuzde
+        .map(|k| yuzde_tamsayi(k, dil))
+        .unwrap_or_else(|| m.durum_etkin.to_owned());
+
+    let (ek_bilgi, durum) = match gpu.sicaklik_c {
+        Some(s) => {
+            let d = Durum::esikten(
+                s as f64,
+                ayar.gpu_sicaklik_uyari_c as f64,
+                ayar.gpu_sicaklik_kritik_c as f64,
+            );
+            let sic = match d {
+                Durum::Normal => format!("{s}°C"),
+                _ => format!("{s}°C ({})", d.yazi(m)),
+            };
+            let birlesik = match kart_adi {
+                Some(ad) => format!("{sic} · {ad}"),
+                None => sic,
+            };
+            (birlesik, Some(d))
+        }
+        None => (kart_adi.unwrap_or_default(), None),
+    };
+
+    Some(OzetGpuKarti {
+        ana_deger,
+        ek_bilgi,
+        durum,
+    })
+}
 
 /// Teşhis neden satırının ekrana yansıyan sade görünüm verisi.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -197,7 +272,7 @@ impl OzetSayfasi {
             |b, cr, w, h| {
                 let palet = RenkPaleti::al(b.palet.get(), b.koyu.get());
                 let g = b.gecmis.borrow();
-                if let Some(gg) = g.gpu_gecmisi(0) {
+                if let Some(gg) = g.gpu_gecmisi_secili() {
                     let ayar = CizgiGrafikAyar::mini_yuzde();
                     cizgi_grafik_ciz(cr, w, h, &[(&gg.kullanim, palet.gpu)], &ayar, &palet);
                 }
@@ -459,7 +534,7 @@ impl OzetSayfasi {
         self.nedenler_kutu.set_visible(true);
     }
 
-    fn kaynak_kartlarini_guncelle(&mut self, olcum: &Olcum, ayar: &Ayar) {
+    fn kaynak_kartlarini_guncelle(&mut self, olcum: &Olcum, gpu_ekleri: &[GpuEki], ayar: &Ayar) {
         let dil = self.baglam.dil;
         let m = metin(dil);
 
@@ -485,33 +560,12 @@ impl OzetSayfasi {
             }
         }
 
-        // 2. GPU kartı (NVIDIA yoksa FlowBoxChild ile gizlenir; kalan 3 kart 3 sütuna yayılır)
-        if let Some(gpu) = olcum.gpular.first() {
+        // 2. GPU kartı (hiç kart yoksa FlowBoxChild ile gizlenir; kalan 3 kart 3 sütuna yayılır)
+        if let Some(kart) = ozet_gpu_karti_hesapla(&olcum.gpular, gpu_ekleri, ayar, dil) {
             flow_oge_gorunurlugu(&self.gpu_kart.dugme, true);
             self.kart_izgara.set_max_children_per_line(4);
-            let ana = gpu
-                .kullanim_yuzde
-                .map(|k| yuzde_tamsayi(k, dil))
-                .unwrap_or_else(|| m.durum_etkin.to_owned());
-            self.gpu_kart.ana_deger.set_text(&ana);
-
-            match gpu.sicaklik_c {
-                Some(s) => {
-                    let d = Durum::esikten(
-                        s as f64,
-                        ayar.gpu_sicaklik_uyari_c as f64,
-                        ayar.gpu_sicaklik_kritik_c as f64,
-                    );
-                    let yazi = match d {
-                        Durum::Normal => format!("{s}°C"),
-                        _ => format!("{s}°C ({})", d.yazi(m)),
-                    };
-                    self.gpu_kart.ek_bilgi_ayarla(&yazi, Some(d));
-                }
-                None => {
-                    self.gpu_kart.ek_bilgi_ayarla("", None);
-                }
-            }
+            self.gpu_kart.ana_deger.set_text(&kart.ana_deger);
+            self.gpu_kart.ek_bilgi_ayarla(&kart.ek_bilgi, kart.durum);
         } else {
             flow_oge_gorunurlugu(&self.gpu_kart.dugme, false);
             self.kart_izgara.set_max_children_per_line(3);
@@ -664,7 +718,15 @@ impl Sayfa for OzetSayfasi {
         self.ayar = ayar.clone();
         self.son_olcum = Some(olcum.clone());
         self.teshis_kartini_guncelle(olcum, ayar);
-        self.kaynak_kartlarini_guncelle(olcum, ayar);
+        self.kaynak_kartlarini_guncelle(olcum, &[], ayar);
+    }
+
+    fn guncelle_tam_satirdan(&mut self, satir: &TamSatir, ayar: &Ayar) {
+        let olcum = &satir.satir.ajan.olcum;
+        self.ayar = ayar.clone();
+        self.son_olcum = Some(olcum.clone());
+        self.teshis_kartini_guncelle(olcum, ayar);
+        self.kaynak_kartlarini_guncelle(olcum, &satir.gpu_ekleri, ayar);
     }
 
     fn ciz(&self) {
@@ -762,7 +824,7 @@ where
     ana_deger.set_xalign(0.0);
     ana_deger.set_ellipsize(pango::EllipsizeMode::End);
     ana_deger.set_width_chars(1);
-    ana_deger.set_max_width_chars(6);
+    ana_deger.set_max_width_chars(10);
     ana_deger.add_css_class("orta-deger");
 
     // En küçük/doğal genişlik kart tabanından küçük tutulur ki metin uzayınca FlowBox
@@ -883,7 +945,12 @@ pub fn tur_cumlesi(
             Some(kart) => doldur(m.teshis_tur_gpu_isinma_kart, &[("kart", kart)]),
             None => m.teshis_tur_gpu_isinma.to_owned(),
         },
-        Tur::DiskBekleme => m.teshis_tur_disk_bekleme.to_owned(),
+        Tur::DiskBekleme => match program {
+            Some(prog) if !prog.trim().is_empty() => {
+                doldur(m.teshis_tur_disk_bekleme_program, &[("program", prog)])
+            }
+            _ => m.teshis_tur_disk_bekleme.to_owned(),
+        },
         Tur::CpuDoygun => match program {
             Some(prog) if !prog.trim().is_empty() => {
                 doldur(m.teshis_tur_cpu_doygun_program, &[("program", prog)])
@@ -1153,6 +1220,71 @@ mod testler {
 
         let tr_gpu = tur_cumlesi(Tur::GpuIsinma, None, Some("RTX 4090"), metin(Dil::Tr));
         assert!(tr_gpu.contains("RTX 4090"));
+
+        // DiskBekleme programlı ve programsız iki dilde
+        for dil in [Dil::Tr, Dil::En] {
+            let m = metin(dil);
+            let prog_ile = tur_cumlesi(Tur::DiskBekleme, Some("rsync"), None, m);
+            assert!(prog_ile.contains("rsync"), "{prog_ile}");
+            assert!(!prog_ile.contains('{'), "{prog_ile}");
+
+            let prog_siz = tur_cumlesi(Tur::DiskBekleme, None, None, m);
+            assert_eq!(prog_siz, m.teshis_tur_disk_bekleme);
+
+            let bos_prog = tur_cumlesi(Tur::DiskBekleme, Some("   "), None, m);
+            assert_eq!(bos_prog, m.teshis_tur_disk_bekleme);
+        }
+    }
+
+    #[test]
+    fn ozet_gpu_karti_secim_uyku_sicakliksiz_ve_coklu_kart_adini_islar() {
+        use crate::veri::{demo_olcum_uret, DemoKipi};
+        use ortak::ayar::GpuSecimi;
+        use ortak::olcum::GpuSatici;
+
+        let mut ayar = Ayar::metinden("");
+        assert!(ozet_gpu_karti_hesapla(&[], &[], &ayar, Dil::Tr).is_none());
+
+        // Normal demo: NVIDIA + Intel -> Otomatik NVIDIA seçer ve çok kartta adını yazar.
+        let norm = demo_olcum_uret(3, 1_700_000_003_000, DemoKipi::Normal, Dil::Tr);
+        let k_nv = ozet_gpu_karti_hesapla(
+            &norm.satir.ajan.olcum.gpular,
+            &norm.gpu_ekleri,
+            &ayar,
+            Dil::Tr,
+        )
+        .unwrap();
+        assert!(k_nv.ana_deger.starts_with('%'));
+        assert!(k_nv.ek_bilgi.contains("°C"));
+        assert!(k_nv.ek_bilgi.contains("NVIDIA GeForce RTX 3060 Ti"));
+
+        // Intel seçilince sıcaklık yok, kart adı yine görünür.
+        ayar.gpu_secimi = GpuSecimi::Satici(GpuSatici::Intel);
+        let k_in = ozet_gpu_karti_hesapla(
+            &norm.satir.ajan.olcum.gpular,
+            &norm.gpu_ekleri,
+            &ayar,
+            Dil::Tr,
+        )
+        .unwrap();
+        assert!(k_in.ana_deger.starts_with('%'));
+        assert!(!k_in.ek_bilgi.contains("°C"));
+        assert_eq!(k_in.ek_bilgi, "Intel UHD Graphics 630");
+        assert_eq!(k_in.durum, None);
+
+        // AMD demo uykudayken (adım 24, Otomatik) -> "Uykuda" ve kart adı
+        ayar.gpu_secimi = GpuSecimi::Otomatik;
+        let amd = demo_olcum_uret(24, 1_700_000_024_000, DemoKipi::Amd, Dil::Tr);
+        let k_uyku = ozet_gpu_karti_hesapla(
+            &amd.satir.ajan.olcum.gpular,
+            &amd.gpu_ekleri,
+            &ayar,
+            Dil::En,
+        )
+        .unwrap();
+        assert_eq!(k_uyku.ana_deger, metin(Dil::En).gpu_uykuda_rozet);
+        assert_eq!(k_uyku.ek_bilgi, "AMD Radeon RX 6700 XT");
+        assert_eq!(k_uyku.durum, None);
     }
 
     #[test]

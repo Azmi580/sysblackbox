@@ -11,10 +11,11 @@ mod testler;
 pub use demo::demo_verisi_uret;
 use karsilastirma::KarsilastirmaAraligi;
 
+use std::collections::HashMap;
 use std::path::Path;
 
 use ortak::ayar::{Ayar, KaraKutuAyari, TeshisAyari};
-use ortak::kayit::{birlestir, dosyalar, ilk_zaman, oku, Deger, Katman, Kayit, Program};
+use ortak::kayit::{birlestir, dosyalar, ilk_zaman, oku, Deger, GpuKaydi, Katman, Kayit, Program};
 use ortak::teshis::ros::{ros_olaylari, RosOlayi};
 use ortak::teshis::{teshis, Sonuc};
 
@@ -734,15 +735,30 @@ pub fn klavye_hedef_ms(
     Some(kayitlar[yeni_idx].kayit.zaman_ms)
 }
 
-/// Kayıtlarda görünen benzersiz `(sıra, ad)` GPU anahtarlarını sırayla döndürür (en çok 4).
+/// Kayıt içindeki ekran kartlarını `(aynı_ad_sırası, ad)` anahtarıyla eşler.
 ///
-/// Aynı adlı iki ekran kartı sıra indeksine göre ayrı tutulur (`ortak::kayit` ile uyumlu).
+/// Kart sırası değişse ya da bir kart geçici olarak yok/uykuda olsa bile seri karışmaz;
+/// aynı adlı iki kart yine ayrı seriler olarak tutulur.
+pub fn gpu_kaydi_bul<'a>(
+    gpular: &'a [GpuKaydi],
+    ayni_ad_sirasi: usize,
+    ad: &str,
+) -> Option<&'a GpuKaydi> {
+    gpular.iter().filter(|g| g.ad == ad).nth(ayni_ad_sirasi)
+}
+
+/// Kayıtlarda görünen benzersiz `(aynı_ad_sırası, ad)` GPU anahtarlarını sırayla döndürür (en çok 4).
 pub fn gpu_anahtarlari(kayitlar: &[ZamanKaydi]) -> Vec<(usize, String)> {
     let mut anahtarlar: Vec<(usize, String)> = Vec::new();
     for z in kayitlar {
-        for (i, g) in z.kayit.gpular.iter().enumerate() {
-            if !anahtarlar.iter().any(|(idx, ad)| *idx == i && ad == &g.ad) {
-                anahtarlar.push((i, g.ad.clone()));
+        let mut sayac: HashMap<&str, usize> = HashMap::new();
+        for g in &z.kayit.gpular {
+            let sira = *sayac
+                .entry(g.ad.as_str())
+                .and_modify(|n| *n += 1)
+                .or_insert(0);
+            if !anahtarlar.iter().any(|(idx, ad)| *idx == sira && ad == &g.ad) {
+                anahtarlar.push((sira, g.ad.clone()));
                 if anahtarlar.len() >= 4 {
                     return anahtarlar;
                 }

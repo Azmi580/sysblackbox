@@ -152,7 +152,7 @@ pub fn simdiki_zaman_ms() -> u64 {
 
 /// libadwaita 1.1'de `AdwMessageDialog` olmadığından `gtk::MessageDialog` ile onay sorar.
 pub fn silme_onayi_goster<F: Fn() + 'static>(
-    pencere: &adw::ApplicationWindow,
+    pencere: &impl IsA<gtk::Window>,
     m: &'static Metin,
     onaylandi: F,
 ) {

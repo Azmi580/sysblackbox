@@ -2,6 +2,7 @@
 //! özel aralık doğrulama, belirgin fark eşikleri, yetersiz veri kontrolü, arka plan
 //! okuma/hesap ve belirlenimli demo verisi.
 
+use std::collections::HashMap;
 use std::path::Path;
 
 use gtk::glib;
@@ -11,7 +12,7 @@ use ortak::kayit::{
     dosyalar, karsilastir, oku, Deger, GpuKaydi, Karsilastirma, Katman, Kayit, Program,
 };
 
-use super::{bellek_yuzde, katmanlari_birlestir, Aralik};
+use super::{bellek_yuzde, gpu_kaydi_bul, katmanlari_birlestir, Aralik};
 
 // --- Belirgin fark eşikleri (hem mutlak hem göreli koşul aranır) ---
 
@@ -372,8 +373,13 @@ pub fn belirgin_degisimler(k: &Karsilastirma) -> Vec<BelirginFark> {
     }
 
     let coklu_gpu = a.gpular.len().max(b.gpular.len()) > 1;
-    for (sira, ag) in a.gpular.iter().enumerate() {
-        let Some(bg) = b.gpular.get(sira).filter(|g| g.ad == ag.ad) else {
+    let mut ad_sayaci: HashMap<&str, usize> = HashMap::new();
+    for ag in &a.gpular {
+        let sira = *ad_sayaci
+            .entry(ag.ad.as_str())
+            .and_modify(|n| *n += 1)
+            .or_insert(0);
+        let Some(bg) = gpu_kaydi_bul(&b.gpular, sira, &ag.ad) else {
             continue;
         };
         if let (Some(ak), Some(bk)) = (ag.kullanim, bg.kullanim) {

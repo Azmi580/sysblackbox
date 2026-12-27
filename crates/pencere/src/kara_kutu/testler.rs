@@ -322,6 +322,104 @@ fn ayni_adli_iki_gpu_ayri_seri_ve_ozet_verir() {
 }
 
 #[test]
+fn gpu_sirasi_degisince_ve_uykuda_seri_karismaz_bosluk_olur() {
+    use ortak::kayit::GpuKaydi;
+
+    let a = ayar().kara_kutu;
+    let k1 = ZamanKaydi {
+        kayit: Kayit {
+            zaman_ms: 10_000,
+            sure_ms: 10_000,
+            gpular: vec![
+                GpuKaydi {
+                    ad: "AMD RX 6700 XT".to_owned(),
+                    kullanim: Some(Deger::tek(60.0)),
+                    sicaklik_c: Some(Deger::tek(70.0)),
+                    ..Default::default()
+                },
+                GpuKaydi {
+                    ad: "AMD Radeon 780M".to_owned(),
+                    kullanim: Some(Deger::tek(15.0)),
+                    ..Default::default()
+                },
+            ],
+            ..Default::default()
+        },
+        katman: Katman::Ayrinti,
+    };
+    // 2. kayıtta harici kart uykuda (kullanim: None) ve sıra değişmiş
+    let k2 = ZamanKaydi {
+        kayit: Kayit {
+            zaman_ms: 20_000,
+            sure_ms: 10_000,
+            gpular: vec![
+                GpuKaydi {
+                    ad: "AMD Radeon 780M".to_owned(),
+                    kullanim: Some(Deger::tek(20.0)),
+                    ..Default::default()
+                },
+                GpuKaydi {
+                    ad: "AMD RX 6700 XT".to_owned(),
+                    kullanim: None,
+                    sicaklik_c: None,
+                    ..Default::default()
+                },
+            ],
+            ..Default::default()
+        },
+        katman: Katman::Ayrinti,
+    };
+    // 3. kayıtta harici kart uyandı
+    let k3 = ZamanKaydi {
+        kayit: Kayit {
+            zaman_ms: 30_000,
+            sure_ms: 10_000,
+            gpular: vec![
+                GpuKaydi {
+                    ad: "AMD Radeon 780M".to_owned(),
+                    kullanim: Some(Deger::tek(25.0)),
+                    ..Default::default()
+                },
+                GpuKaydi {
+                    ad: "AMD RX 6700 XT".to_owned(),
+                    kullanim: Some(Deger::tek(55.0)),
+                    sicaklik_c: Some(Deger::tek(66.0)),
+                    ..Default::default()
+                },
+            ],
+            ..Default::default()
+        },
+        katman: Katman::Ayrinti,
+    };
+
+    let dizi = vec![k1, k2, k3];
+    let veri = yuklenen_veri_hazirla(dizi, false, &ortak::ayar::Ayar::metinden("").teshis);
+    assert_eq!(
+        veri.gpu_anahtarlari,
+        vec![
+            (0, "AMD RX 6700 XT".to_owned()),
+            (0, "AMD Radeon 780M".to_owned()),
+        ]
+    );
+
+    // Harici kart uykuda (None) bölünerek 2 parça oluşturur; 0 çizilmez.
+    let rx_seri = seriyi_parcala(&veri.kayitlar, &a, |r| {
+        gpu_kaydi_bul(&r.gpular, 0, "AMD RX 6700 XT").and_then(|g| g.kullanim)
+    });
+    assert_eq!(rx_seri.len(), 2);
+    assert_eq!(rx_seri[0][0].ort, 60.0);
+    assert_eq!(rx_seri[1][0].ort, 55.0);
+
+    // APU sıra değişmesine rağmen tek kesintisiz seri olarak kalır.
+    let apu_seri = seriyi_parcala(&veri.kayitlar, &a, |r| {
+        gpu_kaydi_bul(&r.gpular, 0, "AMD Radeon 780M").and_then(|g| g.kullanim)
+    });
+    assert_eq!(apu_seri.len(), 1);
+    assert_eq!(apu_seri[0].len(), 3);
+    assert_eq!(apu_seri[0][1].ort, 20.0);
+}
+
+#[test]
 fn istek_birlestirme_son_yuklemeyi_tutar_silmeyi_atlamaz() {
     let a = ayar();
     let yukle = |no, aralik| ArkaPlanIstek::Yukle {

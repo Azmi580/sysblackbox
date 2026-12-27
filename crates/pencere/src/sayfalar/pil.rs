@@ -12,14 +12,15 @@ use gtk::pango;
 use kaynaklar::pil::{Pil, PilDurumu};
 use ortak::ayar::Ayar;
 use ortak::metin::{doldur, metin, Dil, Metin};
-use ortak::olcum::{Gpu, Olcum};
+use ortak::olcum::{Gpu, GpuEki, Olcum, TamSatir};
 
 use crate::bicim::{bayt, pencere_suresi, watt, yuzde_tamsayi};
 use crate::gecmis::HalkaTampon;
 use crate::grafik::{cizgi_grafik_ciz, CizgiGrafikAyar};
 use crate::pil::{
-    arka_plan_baslat, kapasite_bicimle, pil_durumu_metni, pil_guc_metni, pilden_gpu_programlari,
-    saglik_yuzde_bicimle, DemoPilUretici, GpuProgramOzeti, PilKolu, PilKullanilabilirlik,
+    arka_plan_baslat, kapasite_bicimle, pil_durumu_metni, pil_guc_metni, pilden_harici_gpu_durumu,
+    saglik_yuzde_bicimle, DemoPilUretici, GpuProgramOzeti, PilHariciGpuDurumu, PilKolu,
+    PilKullanilabilirlik,
 };
 use crate::renk::RenkPaleti;
 use crate::sayfalar::{
@@ -46,6 +47,8 @@ struct PilKarti {
     guc_grafik_kutu: gtk::Box,
     guc_grafik: gtk::DrawingArea,
     gpu_kart: gtk::Box,
+    gpu_baslik: gtk::Label,
+    gpu_aciklama: gtk::Label,
     gpu_liste: gtk::Box,
     gpu_satir_adlari: Vec<String>,
     gpu_satir_vramlar: Vec<gtk::Label>,
@@ -73,6 +76,7 @@ struct SayfaIci {
     pil_kartlari: Vec<PilKarti>,
     son_piller: Vec<Pil>,
     son_gpular: Vec<Gpu>,
+    son_gpu_ekleri: Vec<GpuEki>,
 }
 
 pub struct PilSayfasi {
@@ -127,6 +131,7 @@ impl PilSayfasi {
             pil_kartlari: Vec::new(),
             son_piller: Vec::new(),
             son_gpular: Vec::new(),
+            son_gpu_ekleri: Vec::new(),
         }));
 
         if demo {
@@ -210,6 +215,17 @@ impl Sayfa for PilSayfasi {
     fn guncelle(&mut self, olcum: &Olcum, _ayar: &Ayar) {
         if let Ok(mut ic) = self.ic.try_borrow_mut() {
             ic.son_gpular = olcum.gpular.clone();
+            ic.son_gpu_ekleri.clear();
+            if ic.gorunur {
+                ic.gpu_programlarini_yansit();
+            }
+        }
+    }
+
+    fn guncelle_tam_satirdan(&mut self, satir: &TamSatir, _ayar: &Ayar) {
+        if let Ok(mut ic) = self.ic.try_borrow_mut() {
+            ic.son_gpular = satir.satir.ajan.olcum.gpular.clone();
+            ic.son_gpu_ekleri = satir.gpu_ekleri.clone();
             if ic.gorunur {
                 ic.gpu_programlarini_yansit();
             }
@@ -219,6 +235,7 @@ impl Sayfa for PilSayfasi {
     fn temizle(&mut self) {
         if let Ok(mut ic) = self.ic.try_borrow_mut() {
             ic.son_gpular.clear();
+            ic.son_gpu_ekleri.clear();
             ic.gpu_programlarini_yansit();
         }
     }
@@ -349,23 +366,45 @@ impl SayfaIci {
     fn gpu_programlarini_yansit(&mut self) {
         let dil = self.dil;
         let m = metin(dil);
-        let programlar =
-            pilden_gpu_programlari(&self.son_piller, &self.son_gpular, m.gpu_bilinmeyen_islem);
-        // Birden çok pil varsa aynı GPU listesini yinelememek için ilk boşalan pil kartında göster
-        let hedef_indeks = if programlar.is_empty() {
-            None
-        } else {
-            self.son_piller
+        let durum = pilden_harici_gpu_durumu(
+            &self.son_piller,
+            &self.son_gpular,
+            &self.son_gpu_ekleri,
+            m.gpu_bilinmeyen_islem,
+        );
+        // Birden çok pil varsa aynı GPU kartını yinelememek için ilk boşalan pil kartında göster
+        let hedef_indeks = match durum {
+            PilHariciGpuDurumu::Gizli => None,
+            PilHariciGpuDurumu::Uykuda | PilHariciGpuDurumu::Programlar(_) => self
+                .son_piller
                 .iter()
-                .position(|p| p.durum == PilDurumu::Bosaliyor)
+                .position(|p| p.durum == PilDurumu::Bosaliyor),
         };
 
         for (i, kart) in self.pil_kartlari.iter_mut().enumerate() {
-            if hedef_indeks == Some(i) {
-                gpu_program_kartini_guncelle(kart, &programlar, dil);
-                kart.gpu_kart.set_visible(true);
-            } else {
+            if hedef_indeks != Some(i) {
                 kart.gpu_kart.set_visible(false);
+                continue;
+            }
+            match &durum {
+                PilHariciGpuDurumu::Gizli => kart.gpu_kart.set_visible(false),
+                PilHariciGpuDurumu::Uykuda => {
+                    kart.gpu_baslik.set_text(m.pil_gpu_uykuda_baslik);
+                    kart.gpu_aciklama.set_text(m.pil_gpu_uykuda_not);
+                    kart.gpu_aciklama.remove_css_class("soluk-yazi");
+                    kart.gpu_aciklama.add_css_class("durum-normal");
+                    kart.gpu_liste.set_visible(false);
+                    kart.gpu_kart.set_visible(true);
+                }
+                PilHariciGpuDurumu::Programlar(programlar) => {
+                    kart.gpu_baslik.set_text(m.pil_gpu_programlar_baslik);
+                    kart.gpu_aciklama.set_text(m.pil_gpu_programlar_aciklama);
+                    kart.gpu_aciklama.remove_css_class("durum-normal");
+                    kart.gpu_aciklama.add_css_class("soluk-yazi");
+                    gpu_program_kartini_guncelle(kart, programlar, dil);
+                    kart.gpu_liste.set_visible(true);
+                    kart.gpu_kart.set_visible(true);
+                }
             }
         }
     }
@@ -478,8 +517,14 @@ fn pil_karti_kur(
     guc_grafik_kutu.set_visible(false);
     kapsayici.append(&guc_grafik_kutu);
 
-    // 3. Pildeyken NVIDIA kartını kullanan programlar (ayrıntılardan önce)
-    let gpu_kart = kart_kutusu(Some(m.pil_gpu_programlar_baslik));
+    // 3. Pildeyken harici ekran kartı durumu / kullanan programlar (ayrıntılardan önce)
+    let gpu_kart = kart_kutusu(None);
+    let gpu_baslik = gtk::Label::new(None);
+    gpu_baslik.set_text(m.pil_gpu_programlar_baslik);
+    gpu_baslik.set_xalign(0.0);
+    gpu_baslik.add_css_class("kart-baslik");
+    gpu_kart.append(&gpu_baslik);
+
     let gpu_aciklama = gtk::Label::new(None);
     gpu_aciklama.set_text(m.pil_gpu_programlar_aciklama);
     gpu_aciklama.set_xalign(0.0);
@@ -519,6 +564,8 @@ fn pil_karti_kur(
             guc_grafik_kutu,
             guc_grafik,
             gpu_kart,
+            gpu_baslik,
+            gpu_aciklama,
             gpu_liste,
             gpu_satir_adlari: Vec::new(),
             gpu_satir_vramlar: Vec::new(),

@@ -11,10 +11,11 @@ use std::time::Duration;
 
 use kaynaklar::pil::{pilleri_oku, Birim, Kapasite, Pil, PilDurumu, PIL_KOKU};
 use ortak::metin::{doldur, Dil, Metin};
-use ortak::olcum::Gpu;
+use ortak::olcum::{Gpu, GpuEki};
 
 use crate::bicim::{ondalik, watt};
 use crate::konteyner::KullanilabilirlikDurumu;
+use crate::veri::gpu_eklerini_esle;
 
 const GORUNUR_ARALIK: Duration = Duration::from_secs(5);
 const GIZLI_ARALIK: Duration = Duration::from_secs(60);
@@ -65,28 +66,59 @@ pub fn pil_guc_metni(guc_w: f32, durum: PilDurumu, dil: Dil, m: &'static Metin) 
     }
 }
 
-/// Pildeyken NVIDIA ekran kartını kullanan programın toplulaştırılmış özeti.
+/// Pildeyken harici ekran kartını kullanan programın toplulaştırılmış özeti.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GpuProgramOzeti {
     pub ad: String,
     pub vram_bayt: Option<u64>,
 }
 
-/// Pil boşalırken NVIDIA kartını kullanan programları ada göre toplayıp
-/// VRAM'e göre (büyükten küçüğe, en çok 10) sıralar.
+/// Pil boşalırken harici ekran kart(lar)ının durumu.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PilHariciGpuDurumu {
+    /// Pil boşalmıyor, harici kart yok ya da uyanık harici kartta çalışan program yok.
+    Gizli,
+    /// Pil boşalırken bütün harici kartlar uykuda; pil harcamıyor.
+    Uykuda,
+    /// Pil boşalırken harici kart(lar)ı kullanan programlar (VRAM büyükten küçüğe, en çok 10).
+    Programlar(Vec<GpuProgramOzeti>),
+}
+
+/// Pil boşalırken harici ekran kart(lar)ının durumunu ve kullanan programları hesaplar.
 ///
-/// Pil boşalmıyorsa, pil yoksa ya da GPU/işlem listesi boşsa boş liste döner.
-pub fn pilden_gpu_programlari(
+/// Paylaşımlı (işlemci içi) kartlar sayılmaz; eski ajanda `ekler` boşsa kartlar harici
+/// sayılır. Bütün harici kartlar uykudaysa olumlu `Uykuda` durumu döner.
+pub fn pilden_harici_gpu_durumu(
     piller: &[Pil],
     gpular: &[Gpu],
+    ekler: &[GpuEki],
     bilinmeyen_ad: &str,
-) -> Vec<GpuProgramOzeti> {
+) -> PilHariciGpuDurumu {
     if !piller.iter().any(|p| p.durum == PilDurumu::Bosaliyor) || gpular.is_empty() {
-        return Vec::new();
+        return PilHariciGpuDurumu::Gizli;
+    }
+
+    let eslenmis = gpu_eklerini_esle(gpular, ekler);
+    let harici: Vec<(&Gpu, &GpuEki)> = gpular
+        .iter()
+        .zip(&eslenmis)
+        .take(EN_COK_PIL_GPU)
+        .filter(|(_, ek)| !ek.paylasimli)
+        .collect();
+
+    if harici.is_empty() {
+        return PilHariciGpuDurumu::Gizli;
+    }
+
+    if harici.iter().all(|(_, ek)| ek.uykuda) {
+        return PilHariciGpuDurumu::Uykuda;
     }
 
     let mut toplam: HashMap<String, Option<u64>> = HashMap::new();
-    for gpu in gpular.iter().take(EN_COK_PIL_GPU) {
+    for (gpu, ek) in harici {
+        if ek.uykuda {
+            continue;
+        }
         for islem in gpu.islemler.iter().take(EN_COK_PIL_GPU_ISLEM) {
             let temiz = islem.ad.trim();
             let ad = if temiz.is_empty() {
@@ -120,7 +152,11 @@ pub fn pilden_gpu_programlari(
         (None, None) => a.ad.cmp(&b.ad),
     });
     sonuc.truncate(EN_COK_PIL_GPU_PROGRAM);
-    sonuc
+    if sonuc.is_empty() {
+        PilHariciGpuDurumu::Gizli
+    } else {
+        PilHariciGpuDurumu::Programlar(sonuc)
+    }
 }
 
 /// `--demo` ve `--demo-sorun` için belirlenimli pil üreticisi (gerçek sysfs'e dokunmaz).
@@ -364,7 +400,11 @@ mod testler {
             ornek_gpu(vec![("firefox", Some(100)), ("xorg", Some(90))]),
         ];
 
-        let liste = pilden_gpu_programlari(&piller, &gpular, "Bilinmeyen");
+        let PilHariciGpuDurumu::Programlar(liste) =
+            pilden_harici_gpu_durumu(&piller, &gpular, &[], "Bilinmeyen")
+        else {
+            panic!("Programlar bekleniyordu");
+        };
         assert_eq!(liste.len(), EN_COK_PIL_GPU_PROGRAM);
         assert_eq!(
             liste[0],
@@ -400,7 +440,7 @@ mod testler {
         assert!(!liste.iter().any(|x| x.ad == "app-a"));
 
         // None olanların Some'dan sonra geldiğini ve ada göre sıralandığını doğrula
-        let kucuk = pilden_gpu_programlari(
+        let PilHariciGpuDurumu::Programlar(kucuk) = pilden_harici_gpu_durumu(
             &piller,
             &[ornek_gpu(vec![
                 ("z-yok", None),
@@ -408,8 +448,11 @@ mod testler {
                 ("b-var", Some(50)),
                 ("  ", None),
             ])],
+            &[],
             "Bilinmeyen",
-        );
+        ) else {
+            panic!("Programlar bekleniyordu");
+        };
         assert_eq!(
             kucuk,
             vec![
@@ -434,14 +477,17 @@ mod testler {
     }
 
     #[test]
-    fn pilden_gpu_programlari_yalniz_bosalirken_ve_dolu_listede_gorunur() {
+    fn pilden_harici_gpu_paylasimli_sayilmaz_uykuda_olumlu_doner() {
+        use ortak::olcum::GpuSatici;
+
         let dolu_gpu = vec![ornek_gpu(vec![("blender", Some(1024))])];
+        let bosaliyor = vec![ornek_pil(PilDurumu::Bosaliyor)];
 
         // Yalnız Bosaliyor durumunda görünür
-        assert_eq!(
-            pilden_gpu_programlari(&[ornek_pil(PilDurumu::Bosaliyor)], &dolu_gpu, "?").len(),
-            1
-        );
+        assert!(matches!(
+            pilden_harici_gpu_durumu(&bosaliyor, &dolu_gpu, &[], "?"),
+            PilHariciGpuDurumu::Programlar(ref v) if v.len() == 1
+        ));
 
         // Şarjda, dolu, şarj olmuyor, bilinmiyor -> gizli
         for durum in [
@@ -450,18 +496,57 @@ mod testler {
             PilDurumu::SarjOlmuyor,
             PilDurumu::Bilinmiyor,
         ] {
-            assert!(
-                pilden_gpu_programlari(&[ornek_pil(durum)], &dolu_gpu, "?").is_empty(),
+            assert_eq!(
+                pilden_harici_gpu_durumu(&[ornek_pil(durum)], &dolu_gpu, &[], "?"),
+                PilHariciGpuDurumu::Gizli,
                 "durum={durum:?}"
             );
         }
 
-        // Pil yok -> gizli
-        assert!(pilden_gpu_programlari(&[], &dolu_gpu, "?").is_empty());
+        // Pil yok / GPU yok / aktif harici kartta işlem yok -> gizli
+        assert_eq!(
+            pilden_harici_gpu_durumu(&[], &dolu_gpu, &[], "?"),
+            PilHariciGpuDurumu::Gizli
+        );
+        assert_eq!(
+            pilden_harici_gpu_durumu(&bosaliyor, &[], &[], "?"),
+            PilHariciGpuDurumu::Gizli
+        );
+        assert_eq!(
+            pilden_harici_gpu_durumu(&bosaliyor, &[ornek_gpu(vec![])], &[], "?"),
+            PilHariciGpuDurumu::Gizli
+        );
 
-        // NVIDIA yok veya işlem listesi boş -> gizli
-        let bosaliyor = vec![ornek_pil(PilDurumu::Bosaliyor)];
-        assert!(pilden_gpu_programlari(&bosaliyor, &[], "?").is_empty());
-        assert!(pilden_gpu_programlari(&bosaliyor, &[ornek_gpu(vec![])], "?").is_empty());
+        // Yalnız paylaşımlı kart (Intel / AMD APU) -> sayılmaz, gizli.
+        let paylasimli_ek = vec![GpuEki {
+            satici: GpuSatici::Intel,
+            paylasimli: true,
+            ..Default::default()
+        }];
+        assert_eq!(
+            pilden_harici_gpu_durumu(&bosaliyor, &dolu_gpu, &paylasimli_ek, "?"),
+            PilHariciGpuDurumu::Gizli
+        );
+
+        // Harici kart uykuda + paylaşımlı kart aktif -> harici uykuda, olumlu durum.
+        let gpular = vec![ornek_gpu(vec![]), ornek_gpu(vec![("firefox", None)])];
+        let ekler = vec![
+            GpuEki {
+                satici: GpuSatici::Amd,
+                paylasimli: false,
+                uykuda: true,
+                ..Default::default()
+            },
+            GpuEki {
+                satici: GpuSatici::Amd,
+                paylasimli: true,
+                uykuda: false,
+                ..Default::default()
+            },
+        ];
+        assert_eq!(
+            pilden_harici_gpu_durumu(&bosaliyor, &gpular, &ekler, "?"),
+            PilHariciGpuDurumu::Uykuda
+        );
     }
 }

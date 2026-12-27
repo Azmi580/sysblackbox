@@ -1,6 +1,6 @@
 //! Görünüm tercihi (tema, grafik paleti, dil) yönetimi ve başlık çubuğu menüsü.
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
@@ -155,20 +155,158 @@ pub fn tema_uygula(tema: Tema) {
     adw::StyleManager::default().set_color_scheme(renk_semasi);
 }
 
-/// Başlık çubuğundaki görünüm menüsü düğmesini oluşturur (Tema, Palet, Dil, Sistem raporu ve Yüzen gösterge).
-pub fn menu_dugmesi_kur(
-    baslangic: Gorunum,
-    baslangic_dil: DilSecimi,
-    etkin_dil: Dil,
-    koyu: Rc<Cell<bool>>,
+type GorunumDinleyici = Rc<dyn Fn(Gorunum, DilSecimi)>;
+
+struct GorunumModelIci {
+    gorunum: Gorunum,
+    dil_secimi: DilSecimi,
+    sonraki_id: usize,
+    dinleyiciler: Vec<(usize, GorunumDinleyici)>,
+}
+
+/// Başlık menüsü ile Ayarlar penceresinin ortak tema/palet/dil durumu.
+///
+/// Bir yerde yapılan değişiklik tek sefer diske yazılır ve tüm dinleyicilere
+/// sonsuz döngü oluşturmadan yansıtılır.
+pub struct GorunumModeli {
+    ic: RefCell<GorunumModelIci>,
+    m: &'static Metin,
     degisti: Rc<dyn Fn(Gorunum)>,
     bildir: Rc<dyn Fn(&str)>,
+    bildiriliyor: Cell<bool>,
+}
+
+impl GorunumModeli {
+    pub fn yeni(
+        gorunum: Gorunum,
+        dil_secimi: DilSecimi,
+        m: &'static Metin,
+        degisti: Rc<dyn Fn(Gorunum)>,
+        bildir: Rc<dyn Fn(&str)>,
+    ) -> Rc<Self> {
+        Rc::new(Self {
+            ic: RefCell::new(GorunumModelIci {
+                gorunum,
+                dil_secimi,
+                sonraki_id: 1,
+                dinleyiciler: Vec::new(),
+            }),
+            m,
+            degisti,
+            bildir,
+            bildiriliyor: Cell::new(false),
+        })
+    }
+
+    pub fn gorunum(&self) -> Gorunum {
+        self.ic.borrow().gorunum
+    }
+
+    pub fn dil_secimi(&self) -> DilSecimi {
+        self.ic.borrow().dil_secimi
+    }
+
+    pub fn dinleyici_ekle(&self, f: impl Fn(Gorunum, DilSecimi) + 'static) -> usize {
+        let mut ic = self.ic.borrow_mut();
+        let id = ic.sonraki_id;
+        ic.sonraki_id = ic.sonraki_id.wrapping_add(1);
+        ic.dinleyiciler.push((id, Rc::new(f)));
+        id
+    }
+
+    pub fn dinleyici_kaldir(&self, id: usize) {
+        if let Ok(mut ic) = self.ic.try_borrow_mut() {
+            ic.dinleyiciler.retain(|(mevcut_id, _)| *mevcut_id != id);
+        }
+    }
+
+    pub fn tema_ayarla(&self, tema: Tema) {
+        if self.bildiriliyor.get() {
+            return;
+        }
+        let (yeni_g, dil) = {
+            let mut ic = self.ic.borrow_mut();
+            if ic.gorunum.tema == tema {
+                return;
+            }
+            ic.gorunum.tema = tema;
+            (ic.gorunum, ic.dil_secimi)
+        };
+        tema_uygula(tema);
+        (self.degisti)(yeni_g);
+        if let Err(hata) = kaydet(yeni_g, self.m) {
+            (self.bildir)(&hata);
+        }
+        self.dinleyicileri_bildir(yeni_g, dil);
+    }
+
+    pub fn palet_ayarla(&self, palet: Palet) {
+        if self.bildiriliyor.get() {
+            return;
+        }
+        let (yeni_g, dil) = {
+            let mut ic = self.ic.borrow_mut();
+            if ic.gorunum.palet == palet {
+                return;
+            }
+            ic.gorunum.palet = palet;
+            (ic.gorunum, ic.dil_secimi)
+        };
+        (self.degisti)(yeni_g);
+        if let Err(hata) = kaydet(yeni_g, self.m) {
+            (self.bildir)(&hata);
+        }
+        self.dinleyicileri_bildir(yeni_g, dil);
+    }
+
+    pub fn dil_ayarla(&self, secim: DilSecimi) {
+        if self.bildiriliyor.get() {
+            return;
+        }
+        let (g, yeni_dil) = {
+            let mut ic = self.ic.borrow_mut();
+            if ic.dil_secimi == secim {
+                return;
+            }
+            ic.dil_secimi = secim;
+            (ic.gorunum, ic.dil_secimi)
+        };
+        match dil_kaydet(yeni_dil, self.m) {
+            Ok(()) => (self.bildir)(self.m.dil_kaydedildi_bildirimi),
+            Err(hata) => (self.bildir)(&hata),
+        }
+        self.dinleyicileri_bildir(g, yeni_dil);
+    }
+
+    fn dinleyicileri_bildir(&self, gorunum: Gorunum, dil: DilSecimi) {
+        let dinleyiciler: Vec<GorunumDinleyici> = self
+            .ic
+            .borrow()
+            .dinleyiciler
+            .iter()
+            .map(|(_, f)| f.clone())
+            .collect();
+        self.bildiriliyor.set(true);
+        for f in dinleyiciler {
+            f(gorunum, dil);
+        }
+        self.bildiriliyor.set(false);
+    }
+}
+
+/// Başlık çubuğundaki görünüm menüsü düğmesini oluşturur (Tema, Palet, Dil, Ayarlar, Sistem raporu ve Yüzen gösterge).
+pub fn menu_dugmesi_kur(
+    model: Rc<GorunumModeli>,
+    etkin_dil: Dil,
+    koyu: Rc<Cell<bool>>,
+    ayarlar_ac: Rc<dyn Fn()>,
     rapor_ac: Rc<dyn Fn()>,
     mini_ac: Rc<dyn Fn()>,
 ) -> gtk::MenuButton {
     let m = metin(etkin_dil);
-    let secili = Rc::new(Cell::new(baslangic));
-    let secili_dil = Rc::new(Cell::new(baslangic_dil));
+    let baslangic = model.gorunum();
+    let baslangic_dil = model.dil_secimi();
+    let senkron_icinde = Rc::new(Cell::new(false));
 
     let icerik = gtk::Box::new(gtk::Orientation::Vertical, 10);
     icerik.set_margin_top(12);
@@ -194,6 +332,7 @@ pub fn menu_dugmesi_kur(
         (Tema::Koyu, m.tema_koyu),
     ];
     let mut ilk_tema_dugme: Option<gtk::ToggleButton> = None;
+    let mut tema_dugmeleri: Vec<(Tema, gtk::ToggleButton)> = Vec::new();
     for (tema, ad) in temalar {
         let dugme = gtk::ToggleButton::with_label(ad);
         if let Some(ref grup) = ilk_tema_dugme {
@@ -203,25 +342,15 @@ pub fn menu_dugmesi_kur(
         }
         dugme.set_active(baslangic.tema == tema);
 
-        let secili_k = secili.clone();
-        let degisti_k = degisti.clone();
-        let bildir_k = bildir.clone();
+        let model_k = model.clone();
+        let senk = senkron_icinde.clone();
         dugme.connect_toggled(move |d| {
-            if !d.is_active() {
+            if !d.is_active() || senk.get() {
                 return;
             }
-            let mut g = secili_k.get();
-            if g.tema == tema {
-                return;
-            }
-            g.tema = tema;
-            secili_k.set(g);
-            tema_uygula(tema);
-            degisti_k(g);
-            if let Err(hata) = kaydet(g, m) {
-                bildir_k(&hata);
-            }
+            model_k.tema_ayarla(tema);
         });
+        tema_dugmeleri.push((tema, dugme.clone()));
         tema_kutu.append(&dugme);
     }
     icerik.append(&tema_kutu);
@@ -244,6 +373,7 @@ pub fn menu_dugmesi_kur(
     ];
     let palet_kutu = gtk::Box::new(gtk::Orientation::Vertical, 4);
     let mut ilk_palet_dugme: Option<gtk::CheckButton> = None;
+    let mut palet_dugmeleri: Vec<(Palet, gtk::CheckButton)> = Vec::new();
     let mut ornek_alanlari: Vec<gtk::DrawingArea> = Vec::new();
 
     for (palet, ad) in paletler {
@@ -279,24 +409,15 @@ pub fn menu_dugmesi_kur(
         }
         ornek_alanlari.push(ornek.clone());
 
-        let secili_k = secili.clone();
-        let degisti_k = degisti.clone();
-        let bildir_k = bildir.clone();
+        let model_k = model.clone();
+        let senk = senkron_icinde.clone();
         secim.connect_toggled(move |d| {
-            if !d.is_active() {
+            if !d.is_active() || senk.get() {
                 return;
             }
-            let mut g = secili_k.get();
-            if g.palet == palet {
-                return;
-            }
-            g.palet = palet;
-            secili_k.set(g);
-            degisti_k(g);
-            if let Err(hata) = kaydet(g, m) {
-                bildir_k(&hata);
-            }
+            model_k.palet_ayarla(palet);
         });
+        palet_dugmeleri.push((palet, secim.clone()));
 
         satir.append(&secim);
         satir.append(&ornek);
@@ -323,6 +444,7 @@ pub fn menu_dugmesi_kur(
         (DilSecimi::En, m.dil_en),
     ];
     let mut ilk_dil_dugme: Option<gtk::ToggleButton> = None;
+    let mut dil_dugmeleri: Vec<(DilSecimi, gtk::ToggleButton)> = Vec::new();
     for (dil_secimi, ad) in diller {
         let dugme = gtk::ToggleButton::with_label(ad);
         if let Some(ref grup) = ilk_dil_dugme {
@@ -332,21 +454,15 @@ pub fn menu_dugmesi_kur(
         }
         dugme.set_active(baslangic_dil == dil_secimi);
 
-        let secili_dil_k = secili_dil.clone();
-        let bildir_k = bildir.clone();
+        let model_k = model.clone();
+        let senk = senkron_icinde.clone();
         dugme.connect_toggled(move |d| {
-            if !d.is_active() {
+            if !d.is_active() || senk.get() {
                 return;
             }
-            if secili_dil_k.get() == dil_secimi {
-                return;
-            }
-            secili_dil_k.set(dil_secimi);
-            match dil_kaydet(dil_secimi, m) {
-                Ok(()) => bildir_k(m.dil_kaydedildi_bildirimi),
-                Err(hata) => bildir_k(&hata),
-            }
+            model_k.dil_ayarla(dil_secimi);
         });
+        dil_dugmeleri.push((dil_secimi, dugme.clone()));
         dil_kutu.append(&dugme);
     }
     icerik.append(&dil_kutu);
@@ -361,6 +477,10 @@ pub fn menu_dugmesi_kur(
 
     icerik.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
 
+    let ayarlar_dugme = gtk::Button::with_label(m.menu_ayarlar);
+    ayarlar_dugme.add_css_class("flat");
+    icerik.append(&ayarlar_dugme);
+
     let rapor_dugme = gtk::Button::with_label(m.menu_sistem_raporu);
     rapor_dugme.add_css_class("flat");
     icerik.append(&rapor_dugme);
@@ -369,27 +489,93 @@ pub fn menu_dugmesi_kur(
     mini_dugme.add_css_class("flat");
     icerik.append(&mini_dugme);
 
+    // Ayarlar penceresindeki görünüm/dil değişikliklerini menüye zayıf başvuruyla döngüsüz yansıt.
+    {
+        let senk = senkron_icinde;
+        let tema_zayif: Vec<(Tema, gtk::glib::WeakRef<gtk::ToggleButton>)> = tema_dugmeleri
+            .into_iter()
+            .map(|(t, d)| (t, d.downgrade()))
+            .collect();
+        let palet_zayif: Vec<(Palet, gtk::glib::WeakRef<gtk::CheckButton>)> = palet_dugmeleri
+            .into_iter()
+            .map(|(p, d)| (p, d.downgrade()))
+            .collect();
+        let dil_zayif: Vec<(DilSecimi, gtk::glib::WeakRef<gtk::ToggleButton>)> = dil_dugmeleri
+            .into_iter()
+            .map(|(s, d)| (s, d.downgrade()))
+            .collect();
+        model.dinleyici_ekle(move |g, d| {
+            senk.set(true);
+            for (t, zayif) in &tema_zayif {
+                if *t == g.tema {
+                    if let Some(dugme) = zayif.upgrade() {
+                        if !dugme.is_active() {
+                            dugme.set_active(true);
+                        }
+                    }
+                }
+            }
+            for (p, zayif) in &palet_zayif {
+                if *p == g.palet {
+                    if let Some(dugme) = zayif.upgrade() {
+                        if !dugme.is_active() {
+                            dugme.set_active(true);
+                        }
+                    }
+                }
+            }
+            for (sec, zayif) in &dil_zayif {
+                if *sec == d {
+                    if let Some(dugme) = zayif.upgrade() {
+                        if !dugme.is_active() {
+                            dugme.set_active(true);
+                        }
+                    }
+                }
+            }
+            senk.set(false);
+        });
+    }
+
     let popover = gtk::Popover::new();
     popover.set_child(Some(&icerik));
     {
-        let p = popover.clone();
+        let p = popover.downgrade();
+        ayarlar_dugme.connect_clicked(move |_| {
+            if let Some(pop) = p.upgrade() {
+                pop.popdown();
+            }
+            ayarlar_ac();
+        });
+    }
+    {
+        let p = popover.downgrade();
         rapor_dugme.connect_clicked(move |_| {
-            p.popdown();
+            if let Some(pop) = p.upgrade() {
+                pop.popdown();
+            }
             rapor_ac();
         });
     }
     {
-        let p = popover.clone();
+        let p = popover.downgrade();
         mini_dugme.connect_clicked(move |_| {
-            p.popdown();
+            if let Some(pop) = p.upgrade() {
+                pop.popdown();
+            }
             mini_ac();
         });
     }
     {
-        let alanlar = ornek_alanlari;
+        let alanlar: Vec<gtk::glib::WeakRef<gtk::DrawingArea>> = ornek_alanlari
+            .into_iter()
+            .map(|a| a.downgrade())
+            .collect();
         popover.connect_show(move |_| {
-            for alan in &alanlar {
-                alan.queue_draw();
+            for zayif in &alanlar {
+                if let Some(alan) = zayif.upgrade() {
+                    alan.queue_draw();
+                }
             }
         });
     }

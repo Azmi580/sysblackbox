@@ -117,7 +117,7 @@ pub fn cizgi_grafik_ciz(
         }
     };
 
-    // Serileri çiz
+    // Serileri çiz (`None` öğeleri boşluk bırakır; sıfır çizilmez ve boşluk üzerinden çizgi çekilmez)
     for (tampon, renk) in seriler {
         let n = tampon.uzunluk();
         if n == 0 {
@@ -134,60 +134,83 @@ pub fn cizgi_grafik_ciz(
             ic_ust + cizim_h * (1.0 - oran)
         };
 
-        // Dolgu
-        if ayar.dolgu_goster && n >= 2 {
-            let ilk_x = nokta_x(0);
-            let son_x = nokta_x(n - 1);
-            let taban_y = h - 1.0;
+        let mut parcalar: Vec<Vec<(usize, f32)>> = Vec::new();
+        let mut aktif: Vec<(usize, f32)> = Vec::new();
+        for (i, &deger) in tampon.iter_secenek().enumerate() {
+            match deger {
+                Some(v) => aktif.push((i, v)),
+                None => {
+                    if !aktif.is_empty() {
+                        parcalar.push(std::mem::take(&mut aktif));
+                    }
+                }
+            }
+        }
+        if !aktif.is_empty() {
+            parcalar.push(aktif);
+        }
 
+        for parca in &parcalar {
+            // Dolgu
+            if ayar.dolgu_goster && parca.len() >= 2 {
+                let ilk_x = nokta_x(parca[0].0);
+                let son_x = nokta_x(parca[parca.len() - 1].0);
+                let taban_y = h - 1.0;
+
+                cr.new_path();
+                for (k, &(i, deger)) in parca.iter().enumerate() {
+                    let x = nokta_x(i);
+                    let y = nokta_y(deger);
+                    if k == 0 {
+                        cr.move_to(x, y);
+                    } else {
+                        cr.line_to(x, y);
+                    }
+                }
+                cr.line_to(son_x, taban_y);
+                cr.line_to(ilk_x, taban_y);
+                cr.close_path();
+
+                let gecis = LinearGradient::new(0.0, ic_ust, 0.0, taban_y);
+                let ust = renk.alfa(if ayar.izgara_goster { 0.28 } else { 0.24 });
+                let alt = renk.alfa(0.02);
+                gecis.add_color_stop_rgba(0.0, ust.r, ust.g, ust.b, ust.a);
+                gecis.add_color_stop_rgba(1.0, alt.r, alt.g, alt.b, alt.a);
+                if cr.set_source(&gecis).is_ok() {
+                    let _ = cr.fill();
+                }
+            }
+
+            // Çizgi
             cr.new_path();
-            for (i, &deger) in tampon.iter().enumerate() {
+            if parca.len() == 1 {
+                let (i, tek) = parca[0];
                 let x = nokta_x(i);
-                let y = nokta_y(deger);
-                if i == 0 {
-                    cr.move_to(x, y);
-                } else {
-                    cr.line_to(x, y);
-                }
-            }
-            cr.line_to(son_x, taban_y);
-            cr.line_to(ilk_x, taban_y);
-            cr.close_path();
-
-            let gecis = LinearGradient::new(0.0, ic_ust, 0.0, taban_y);
-            let ust = renk.alfa(if ayar.izgara_goster { 0.28 } else { 0.24 });
-            let alt = renk.alfa(0.02);
-            gecis.add_color_stop_rgba(0.0, ust.r, ust.g, ust.b, ust.a);
-            gecis.add_color_stop_rgba(1.0, alt.r, alt.g, alt.b, alt.a);
-            if cr.set_source(&gecis).is_ok() {
-                let _ = cr.fill();
-            }
-        }
-
-        // Çizgi
-        cr.new_path();
-        if n == 1 {
-            if let Some(&tek) = tampon.iter().next() {
                 let y = nokta_y(tek);
-                cr.move_to((w - 6.0).max(1.0), y);
-                cr.line_to(w - 1.0, y);
-            }
-        } else {
-            for (i, &deger) in tampon.iter().enumerate() {
-                let x = nokta_x(i);
-                let y = nokta_y(deger);
-                if i == 0 {
-                    cr.move_to(x, y);
+                if n == 1 {
+                    cr.move_to((w - 6.0).max(1.0), y);
+                    cr.line_to(w - 1.0, y);
                 } else {
-                    cr.line_to(x, y);
+                    cr.move_to((x - 1.5).max(1.0), y);
+                    cr.line_to((x + 1.5).min(w - 1.0), y);
+                }
+            } else {
+                for (k, &(i, deger)) in parca.iter().enumerate() {
+                    let x = nokta_x(i);
+                    let y = nokta_y(deger);
+                    if k == 0 {
+                        cr.move_to(x, y);
+                    } else {
+                        cr.line_to(x, y);
+                    }
                 }
             }
+            cr.set_source_rgba(renk.r, renk.g, renk.b, renk.a);
+            cr.set_line_width(ayar.cizgi_kalinligi);
+            cr.set_line_join(LineJoin::Round);
+            cr.set_line_cap(LineCap::Round);
+            let _ = cr.stroke();
         }
-        cr.set_source_rgba(renk.r, renk.g, renk.b, renk.a);
-        cr.set_line_width(ayar.cizgi_kalinligi);
-        cr.set_line_join(LineJoin::Round);
-        cr.set_line_cap(LineCap::Round);
-        let _ = cr.stroke();
     }
 
     // Sol üst tavan etiketi

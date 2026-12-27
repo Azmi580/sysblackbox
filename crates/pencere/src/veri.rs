@@ -14,16 +14,18 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use ortak::metin::{metin, Dil};
 use ortak::olcum::{
     AgArayuzu, AgTuru, AjanOlcumu, AjanSatiri, Baski, Bellek, Bolum, Cekirdek, Cpu, Disk, Fan,
-    Gpu, GpuIslem, GpuKisitlama, Olcum, Zorlanma,
+    Gpu, GpuEki, GpuIslem, GpuIslemEki, GpuKisitlama, GpuSatici, KullanimKapsami, Olcum, TamSatir,
+    Zorlanma,
 };
 
-/// Pencerenin veri kaynağı kipi (`--demo` / `--demo-sorun`).
+/// Pencerenin veri kaynağı kipi (`--demo` / `--demo-sorun` / `--demo-amd`).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum DemoKipi {
     #[default]
     Yok,
     Normal,
     Sorun,
+    Amd,
 }
 
 impl DemoKipi {
@@ -32,13 +34,44 @@ impl DemoKipi {
     }
 }
 
+/// Eski ajan (yalnız NVIDIA) için varsayılan GPU eki.
+pub fn eski_ajan_gpu_eki() -> GpuEki {
+    GpuEki {
+        satici: GpuSatici::Nvidia,
+        paylasimli: false,
+        ..Default::default()
+    }
+}
+
+/// `Olcum::gpular` ile `TamSatir::gpu_ekleri` listelerini birebir hizalar.
+///
+/// Eski ajanda `gpu_ekleri` boş gelir ya da boy tutmazsa eksik öğeler için
+/// eski ajan kuralı uygulanır (`satici: Nvidia`, `paylasimli: false`).
+pub fn gpu_eklerini_esle(gpular: &[Gpu], ekler: &[GpuEki]) -> Vec<GpuEki> {
+    (0..gpular.len())
+        .map(|i| ekler.get(i).cloned().unwrap_or_else(eski_ajan_gpu_eki))
+        .collect()
+}
+
+/// Kartın grafik ve görünüm eşlemesi için değişmeyen kimliği.
+///
+/// PCI adresi varsa onu, yoksa `sıra:ad` biçimini kullanır.
+pub fn gpu_kimligi(indeks: usize, gpu: &Gpu, ek: &GpuEki) -> String {
+    let pci = ek.pci.trim();
+    if !pci.is_empty() {
+        pci.to_owned()
+    } else {
+        format!("{indeks}:{}", gpu.ad)
+    }
+}
+
 /// Arka plan iş parçacığından GTK ana döngüsüne aktarılan olaylar.
 #[derive(Debug, Clone)]
 pub enum VeriOlayi {
     Baglaniliyor,
     /// Demo açılışında geçmiş zaman damgalı ölçümleri kanal sınırına takılmadan iletir.
-    TopluOlcum(Vec<AjanSatiri>),
-    Olcum(AjanSatiri),
+    TopluOlcum(Vec<TamSatir>),
+    Olcum(TamSatir),
     Koptu,
 }
 
@@ -212,7 +245,7 @@ fn soket_dongusu(tx: SyncSender<VeriOlayi>, yenileme_ms: u64, durdur: Arc<Atomic
                             if tampon.is_empty() {
                                 continue;
                             }
-                            if let Ok(satir) = serde_json::from_slice::<AjanSatiri>(&tampon) {
+                            if let Ok(satir) = serde_json::from_slice::<TamSatir>(&tampon) {
                                 if !olay_gonder(&tx, VeriOlayi::Olcum(satir), &durdur) {
                                     return;
                                 }
@@ -270,7 +303,7 @@ fn demo_dongusu(
     let yigin = demo_baslangic_yigini(kip, dil, baslangic_bitis_ms, DEMO_BASLANGIC_ORNEK, 1000);
     let mut son_zaman_ms = yigin
         .last()
-        .map(|s| s.ajan.olcum.zaman_ms)
+        .map(|s| s.satir.ajan.olcum.zaman_ms)
         .unwrap_or(baslangic_bitis_ms);
 
     if !olay_gonder(&tx, VeriOlayi::TopluOlcum(yigin), &durdur) {
@@ -299,7 +332,7 @@ pub fn demo_baslangic_yigini(
     bitis_zaman_ms: u64,
     adet: usize,
     adim_ms: u64,
-) -> Vec<AjanSatiri> {
+) -> Vec<TamSatir> {
     let gercek_adet = adet.max(1);
     let baslangic_ms =
         bitis_zaman_ms.saturating_sub((gercek_adet.saturating_sub(1) as u64).saturating_mul(adim_ms));
@@ -311,8 +344,14 @@ pub fn demo_baslangic_yigini(
         .collect()
 }
 
-pub fn demo_olcum_uret(adim: u64, zaman_ms: u64, kip: DemoKipi, dil: Dil) -> AjanSatiri {
+/// `--demo-amd` kipinde harici AMD kartın uyku döngüsü: 20 adım aktif, 10 adım uykuda.
+pub fn demo_amd_harici_uykuda_mi(adim: u64) -> bool {
+    (adim % 30) >= 20
+}
+
+pub fn demo_olcum_uret(adim: u64, zaman_ms: u64, kip: DemoKipi, dil: Dil) -> TamSatir {
     let sorun = matches!(kip, DemoKipi::Sorun);
+    let amd_kipi = matches!(kip, DemoKipi::Amd);
     let t = adim as f32 * 0.25;
 
     // 8 mantıksal çekirdek (4 fiziksel x 2 iş parçacığı)
@@ -436,62 +475,287 @@ pub fn demo_olcum_uret(adim: u64, zaman_ms: u64, kip: DemoKipi, dil: Dil) -> Aja
         },
     ];
 
-    // 1 NVIDIA GPU
-    let gpu_kullanim = (28.0 + ((t * 0.45).sin() * 0.5 + 0.5) * 46.0).round() as u32;
-    let gpu_sicaklik = 56 + (gpu_kullanim / 4);
-    let gpu_guc = 45.0 + gpu_kullanim as f32 * 1.45;
-    let vram_toplam = 8 * gib;
-    let vram_kullanilan = (2_800 + (gpu_kullanim as u64 * 18)) * mib;
+    // Ekran kartları ve ek alanları
+    let (gpular, gpu_ekleri) = if amd_kipi {
+        let harici_uykuda = demo_amd_harici_uykuda_mi(adim);
+        let (harici_gpu, harici_ek) = if harici_uykuda {
+            (
+                Gpu {
+                    ad: "AMD Radeon RX 6700 XT".to_owned(),
+                    ..Default::default()
+                },
+                GpuEki {
+                    satici: GpuSatici::Amd,
+                    paylasimli: false,
+                    uykuda: true,
+                    pci: "0000:03:00.0".to_owned(),
+                    cekirdek_surucusu: Some("amdgpu".to_owned()),
+                    ..Default::default()
+                },
+            )
+        } else {
+            let amd_kullanim = (34.0 + ((t * 0.45).sin() * 0.5 + 0.5) * 44.0).round() as u32;
+            let amd_kenar_c = 58 + (amd_kullanim / 4);
+            let amd_guc = 52.0 + amd_kullanim as f32 * 1.55;
+            (
+                Gpu {
+                    ad: "AMD Radeon RX 6700 XT".to_owned(),
+                    mimari: Some("RDNA 2".to_owned()),
+                    surucu: None,
+                    kullanim_yuzde: Some(amd_kullanim),
+                    bellek_denetleyici_yuzde: None,
+                    kodlayici_yuzde: None,
+                    cozucu_yuzde: None,
+                    vram_toplam: Some(12 * gib),
+                    vram_kullanilan: Some((3_200 + amd_kullanim as u64 * 24) * mib),
+                    sicaklik_c: Some(amd_kenar_c),
+                    yavaslama_sicakligi_c: Some(100),
+                    guc_w: Some(amd_guc),
+                    guc_siniri_w: Some(230.0),
+                    fan_yuzde: Some((35 + amd_kullanim / 2).min(92)),
+                    cekirdek_mhz: Some(1_680 + amd_kullanim * 9),
+                    cekirdek_en_cok_mhz: Some(2_581),
+                    bellek_mhz: Some(2_000),
+                    bellek_en_cok_mhz: Some(2_000),
+                    performans_durumu: None,
+                    pcie_nesil: Some(4),
+                    pcie_hat: Some(16),
+                    pcie_gonderim_bayt_sn: None,
+                    pcie_alim_bayt_sn: None,
+                    kisitlama_nedenleri: Vec::new(),
+                    islemler: vec![GpuIslem {
+                        pid: 9312,
+                        ad: "blender".to_owned(),
+                        vram: Some(2_240 * mib),
+                    }],
+                },
+                GpuEki {
+                    satici: GpuSatici::Amd,
+                    paylasimli: false,
+                    uykuda: false,
+                    pci: "0000:03:00.0".to_owned(),
+                    cekirdek_surucusu: Some("amdgpu".to_owned()),
+                    kullanim_kapsami: KullanimKapsami::Tam,
+                    paylasimli_kullanilan: Some(640 * mib),
+                    paylasimli_toplam: Some(16 * gib),
+                    sicaklik_nokta_c: Some(amd_kenar_c + 14),
+                    sicaklik_bellek_c: Some(amd_kenar_c + 8),
+                    fan_devir: Some(1_320 + amd_kullanim * 14),
+                    video_yuzde: None,
+                    guc_cpu_dahil: false,
+                    islemler: vec![GpuIslemEki {
+                        pid: 9312,
+                        kullanim_yuzde: Some(amd_kullanim.saturating_sub(3)),
+                        paylasimli_bellek: Some(320 * mib),
+                    }],
+                },
+            )
+        };
 
-    let kisitlama = if gpu_sicaklik >= 76 {
-        vec![metin(dil).gpu_demo_kisitlama.to_owned()]
+        let apu_kullanim = (10.0 + ((t * 0.35).cos() * 0.5 + 0.5) * 24.0).round() as u32;
+        let apu_gpu = Gpu {
+            ad: "AMD Radeon 780M Graphics".to_owned(),
+            mimari: None,
+            surucu: None,
+            kullanim_yuzde: Some(apu_kullanim),
+            bellek_denetleyici_yuzde: None,
+            kodlayici_yuzde: None,
+            cozucu_yuzde: None,
+            vram_toplam: Some(512 * mib),
+            vram_kullanilan: Some((210 + apu_kullanim as u64 * 4) * mib),
+            sicaklik_c: Some(46 + apu_kullanim / 5),
+            yavaslama_sicakligi_c: None,
+            guc_w: Some(16.5 + apu_kullanim as f32 * 0.42),
+            guc_siniri_w: None,
+            fan_yuzde: None,
+            cekirdek_mhz: Some(640 + apu_kullanim * 22),
+            cekirdek_en_cok_mhz: Some(2_700),
+            bellek_mhz: None,
+            bellek_en_cok_mhz: None,
+            performans_durumu: None,
+            pcie_nesil: None,
+            pcie_hat: None,
+            pcie_gonderim_bayt_sn: None,
+            pcie_alim_bayt_sn: None,
+            kisitlama_nedenleri: Vec::new(),
+            islemler: vec![
+                GpuIslem {
+                    pid: 2140,
+                    ad: "gnome-shell".to_owned(),
+                    vram: Some(96 * mib),
+                },
+                GpuIslem {
+                    pid: 4821,
+                    ad: "firefox".to_owned(),
+                    vram: Some(128 * mib),
+                },
+            ],
+        };
+        let apu_ek = GpuEki {
+            satici: GpuSatici::Amd,
+            paylasimli: true,
+            uykuda: false,
+            pci: "0000:07:00.0".to_owned(),
+            cekirdek_surucusu: Some("amdgpu".to_owned()),
+            kullanim_kapsami: KullanimKapsami::Tam,
+            paylasimli_kullanilan: Some((960 + apu_kullanim as u64 * 16) * mib),
+            paylasimli_toplam: Some(16 * gib),
+            sicaklik_nokta_c: Some(50 + apu_kullanim / 4),
+            sicaklik_bellek_c: None,
+            fan_devir: None,
+            video_yuzde: None,
+            guc_cpu_dahil: true,
+            islemler: vec![
+                GpuIslemEki {
+                    pid: 2140,
+                    kullanim_yuzde: Some((apu_kullanim / 3).max(2)),
+                    paylasimli_bellek: Some(290 * mib),
+                },
+                GpuIslemEki {
+                    pid: 4821,
+                    kullanim_yuzde: Some((apu_kullanim * 2 / 3).max(4)),
+                    paylasimli_bellek: Some(540 * mib),
+                },
+            ],
+        };
+
+        (vec![harici_gpu, apu_gpu], vec![harici_ek, apu_ek])
     } else {
-        Vec::new()
-    };
+        // NVIDIA harici + Intel paylaşımlı
+        let gpu_kullanim = (28.0 + ((t * 0.45).sin() * 0.5 + 0.5) * 46.0).round() as u32;
+        let gpu_sicaklik = 56 + (gpu_kullanim / 4);
+        let gpu_guc = 45.0 + gpu_kullanim as f32 * 1.45;
+        let vram_toplam = 8 * gib;
+        let vram_kullanilan = (2_800 + (gpu_kullanim as u64 * 18)) * mib;
 
-    let gpular = vec![Gpu {
-        ad: "NVIDIA GeForce RTX 3060 Ti".to_owned(),
-        mimari: Some("Ampere".to_owned()),
-        surucu: Some("535.183.01".to_owned()),
-        kullanim_yuzde: Some(gpu_kullanim),
-        bellek_denetleyici_yuzde: Some((gpu_kullanim / 2).max(8)),
-        kodlayici_yuzde: Some((((t * 0.6).sin() * 0.5 + 0.5) * 18.0).round() as u32 + 4),
-        cozucu_yuzde: Some(12),
-        vram_toplam: Some(vram_toplam),
-        vram_kullanilan: Some(vram_kullanilan),
-        sicaklik_c: Some(gpu_sicaklik),
-        yavaslama_sicakligi_c: Some(93),
-        guc_w: Some(gpu_guc),
-        guc_siniri_w: Some(200.0),
-        fan_yuzde: Some((38 + gpu_kullanim / 2).min(95)),
-        cekirdek_mhz: Some(1_260 + gpu_kullanim * 6),
-        cekirdek_en_cok_mhz: Some(2_100),
-        bellek_mhz: Some(7_000),
-        bellek_en_cok_mhz: Some(7_000),
-        performans_durumu: Some(if gpu_kullanim > 40 { 0 } else { 2 }),
-        pcie_nesil: Some(4),
-        pcie_hat: Some(16),
-        pcie_gonderim_bayt_sn: Some(48_000_000 + gpu_kullanim as u64 * 1_200_000),
-        pcie_alim_bayt_sn: Some(125_000_000 + gpu_kullanim as u64 * 2_400_000),
-        kisitlama_nedenleri: kisitlama,
-        islemler: vec![
-            GpuIslem {
-                pid: 2140,
-                ad: "gnome-shell".to_owned(),
-                vram: Some(412 * mib),
-            },
-            GpuIslem {
-                pid: 4821,
-                ad: "firefox".to_owned(),
-                vram: Some(685 * mib),
-            },
-            GpuIslem {
-                pid: 9312,
-                ad: "blender".to_owned(),
-                vram: Some(1_840 * mib),
-            },
-        ],
-    }];
+        let kisitlama = if gpu_sicaklik >= 76 {
+            vec![metin(dil).gpu_demo_kisitlama.to_owned()]
+        } else {
+            Vec::new()
+        };
+
+        let nvidia_gpu = Gpu {
+            ad: "NVIDIA GeForce RTX 3060 Ti".to_owned(),
+            mimari: Some("Ampere".to_owned()),
+            surucu: Some("535.183.01".to_owned()),
+            kullanim_yuzde: Some(gpu_kullanim),
+            bellek_denetleyici_yuzde: Some((gpu_kullanim / 2).max(8)),
+            kodlayici_yuzde: Some((((t * 0.6).sin() * 0.5 + 0.5) * 18.0).round() as u32 + 4),
+            cozucu_yuzde: Some(12),
+            vram_toplam: Some(vram_toplam),
+            vram_kullanilan: Some(vram_kullanilan),
+            sicaklik_c: Some(gpu_sicaklik),
+            yavaslama_sicakligi_c: Some(93),
+            guc_w: Some(gpu_guc),
+            guc_siniri_w: Some(200.0),
+            fan_yuzde: Some((38 + gpu_kullanim / 2).min(95)),
+            cekirdek_mhz: Some(1_260 + gpu_kullanim * 6),
+            cekirdek_en_cok_mhz: Some(2_100),
+            bellek_mhz: Some(7_000),
+            bellek_en_cok_mhz: Some(7_000),
+            performans_durumu: Some(if gpu_kullanim > 40 { 0 } else { 2 }),
+            pcie_nesil: Some(4),
+            pcie_hat: Some(16),
+            pcie_gonderim_bayt_sn: Some(48_000_000 + gpu_kullanim as u64 * 1_200_000),
+            pcie_alim_bayt_sn: Some(125_000_000 + gpu_kullanim as u64 * 2_400_000),
+            kisitlama_nedenleri: kisitlama,
+            islemler: vec![
+                GpuIslem {
+                    pid: 2140,
+                    ad: "gnome-shell".to_owned(),
+                    vram: Some(412 * mib),
+                },
+                GpuIslem {
+                    pid: 4821,
+                    ad: "firefox".to_owned(),
+                    vram: Some(685 * mib),
+                },
+                GpuIslem {
+                    pid: 9312,
+                    ad: "blender".to_owned(),
+                    vram: Some(1_840 * mib),
+                },
+            ],
+        };
+        let nvidia_ek = GpuEki {
+            satici: GpuSatici::Nvidia,
+            paylasimli: false,
+            uykuda: false,
+            pci: "0000:01:00.0".to_owned(),
+            cekirdek_surucusu: Some("nvidia".to_owned()),
+            kullanim_kapsami: KullanimKapsami::Tam,
+            ..Default::default()
+        };
+
+        let intel_kullanim = (8.0 + ((t * 0.35).cos() * 0.5 + 0.5) * 18.0).round() as u32;
+        let intel_gpu = Gpu {
+            ad: "Intel UHD Graphics 630".to_owned(),
+            mimari: None,
+            surucu: None,
+            kullanim_yuzde: Some(intel_kullanim),
+            bellek_denetleyici_yuzde: None,
+            kodlayici_yuzde: None,
+            cozucu_yuzde: None,
+            vram_toplam: None,
+            vram_kullanilan: None,
+            sicaklik_c: None,
+            yavaslama_sicakligi_c: None,
+            guc_w: None,
+            guc_siniri_w: None,
+            fan_yuzde: None,
+            cekirdek_mhz: Some(450 + intel_kullanim * 18),
+            cekirdek_en_cok_mhz: Some(1_150),
+            bellek_mhz: None,
+            bellek_en_cok_mhz: None,
+            performans_durumu: None,
+            pcie_nesil: None,
+            pcie_hat: None,
+            pcie_gonderim_bayt_sn: None,
+            pcie_alim_bayt_sn: None,
+            kisitlama_nedenleri: Vec::new(),
+            islemler: vec![
+                GpuIslem {
+                    pid: 2140,
+                    ad: "gnome-shell".to_owned(),
+                    vram: None,
+                },
+                GpuIslem {
+                    pid: 4821,
+                    ad: "firefox".to_owned(),
+                    vram: None,
+                },
+            ],
+        };
+        let intel_ek = GpuEki {
+            satici: GpuSatici::Intel,
+            paylasimli: true,
+            uykuda: false,
+            pci: "0000:00:02.0".to_owned(),
+            cekirdek_surucusu: Some("i915".to_owned()),
+            kullanim_kapsami: KullanimKapsami::KendiSurecleri,
+            paylasimli_kullanilan: Some((520 + intel_kullanim as u64 * 14) * mib),
+            paylasimli_toplam: None,
+            sicaklik_nokta_c: None,
+            sicaklik_bellek_c: None,
+            fan_devir: None,
+            video_yuzde: Some((((t * 0.5).cos() * 0.5 + 0.5) * 22.0).round() as u32 + 4),
+            guc_cpu_dahil: false,
+            islemler: vec![
+                GpuIslemEki {
+                    pid: 2140,
+                    kullanim_yuzde: Some((intel_kullanim / 3).max(2)),
+                    paylasimli_bellek: Some(210 * mib),
+                },
+                GpuIslemEki {
+                    pid: 4821,
+                    kullanim_yuzde: Some((intel_kullanim * 2 / 3).max(4)),
+                    paylasimli_bellek: Some(340 * mib),
+                },
+            ],
+        };
+
+        (vec![nvidia_gpu, intel_gpu], vec![nvidia_ek, intel_ek])
+    };
 
     let zorlanma = if sorun {
         Zorlanma {
@@ -511,10 +775,13 @@ pub fn demo_olcum_uret(adim: u64, zaman_ms: u64, kip: DemoKipi, dil: Dil) -> Aja
             }),
             takas_giris_bayt_sn: Some(14_500_000),
             takas_cikis_bayt_sn: Some(11_200_000),
-            gpu_kisitlama: vec![Some(GpuKisitlama {
-                sicaklik: false,
-                guc: false,
-            })],
+            gpu_kisitlama: vec![
+                Some(GpuKisitlama {
+                    sicaklik: false,
+                    guc: false,
+                }),
+                None,
+            ],
         }
     } else {
         Zorlanma {
@@ -534,10 +801,13 @@ pub fn demo_olcum_uret(adim: u64, zaman_ms: u64, kip: DemoKipi, dil: Dil) -> Aja
             }),
             takas_giris_bayt_sn: Some(0),
             takas_cikis_bayt_sn: Some(0),
-            gpu_kisitlama: vec![Some(GpuKisitlama {
-                sicaklik: false,
-                guc: false,
-            })],
+            gpu_kisitlama: vec![
+                Some(GpuKisitlama {
+                    sicaklik: false,
+                    guc: false,
+                }),
+                None,
+            ],
         }
     };
 
@@ -596,38 +866,47 @@ pub fn demo_olcum_uret(adim: u64, zaman_ms: u64, kip: DemoKipi, dil: Dil) -> Aja
         },
     ];
 
-    AjanSatiri {
-        ajan: AjanOlcumu {
-            olcum: Olcum {
-                zaman_ms,
-                cpu: Cpu {
-                    model: "Intel Core i7-11700K @ 3.60GHz".to_owned(),
-                    kullanim_yuzde: ort_cpu,
-                    sicaklik_c: Some(cpu_sicaklik),
-                    guc_w: Some(cpu_guc),
-                    yuk_ortalamasi: if sorun {
-                        [5.85, 5.12, 4.40]
-                    } else {
-                        [1.15 + (ort_cpu / 40.0), 1.05 + (ort_cpu / 60.0), 0.92]
+    let cpu_model = if amd_kipi {
+        "AMD Ryzen 7 7840U w/ Radeon 780M Graphics".to_owned()
+    } else {
+        "Intel Core i7-11700K @ 3.60GHz".to_owned()
+    };
+
+    TamSatir {
+        satir: AjanSatiri {
+            ajan: AjanOlcumu {
+                olcum: Olcum {
+                    zaman_ms,
+                    cpu: Cpu {
+                        model: cpu_model,
+                        kullanim_yuzde: ort_cpu,
+                        sicaklik_c: Some(cpu_sicaklik),
+                        guc_w: Some(cpu_guc),
+                        yuk_ortalamasi: if sorun {
+                            [5.85, 5.12, 4.40]
+                        } else {
+                            [1.15 + (ort_cpu / 40.0), 1.05 + (ort_cpu / 60.0), 0.92]
+                        },
+                        acik_kalma_sn: 185_400 + adim,
+                        cekirdekler,
                     },
-                    acik_kalma_sn: 185_400 + adim,
-                    cekirdekler,
+                    bellek: Bellek {
+                        toplam: ram_toplam,
+                        kullanilan: ram_kullanilan,
+                        kullanilabilir: ram_kullanilabilir,
+                        onbellek: ram_onbellek,
+                        takas_toplam: 8 * gib,
+                        takas_kullanilan,
+                    },
+                    diskler,
+                    gpular,
                 },
-                bellek: Bellek {
-                    toplam: ram_toplam,
-                    kullanilan: ram_kullanilan,
-                    kullanilabilir: ram_kullanilabilir,
-                    onbellek: ram_onbellek,
-                    takas_toplam: 8 * gib,
-                    takas_kullanilan,
-                },
-                diskler,
-                gpular,
+                zorlanma,
             },
-            zorlanma,
+            ag,
+            fanlar,
         },
-        ag,
-        fanlar,
+        gpu_ekleri,
     }
 }
 
@@ -674,33 +953,125 @@ mod testler {
     #[test]
     fn demo_olcum_gecerli_json_donusumu() {
         let s = demo_olcum_uret(3, 1_700_000_003_000, DemoKipi::Normal, Dil::Tr);
-        assert_eq!(s.ajan.olcum.cpu.cekirdekler.len(), 8);
-        assert_eq!(s.ajan.olcum.diskler.len(), 2);
-        assert_eq!(s.ajan.olcum.gpular.len(), 1);
-        assert_eq!(s.ag.len(), 4);
-        assert_eq!(s.fanlar.len(), 2);
+        assert_eq!(s.satir.ajan.olcum.cpu.cekirdekler.len(), 8);
+        assert_eq!(s.satir.ajan.olcum.diskler.len(), 2);
+        assert_eq!(s.satir.ajan.olcum.gpular.len(), 2);
+        assert_eq!(s.gpu_ekleri.len(), 2);
+        assert_eq!(s.gpu_ekleri[0].satici, GpuSatici::Nvidia);
+        assert!(!s.gpu_ekleri[0].paylasimli);
+        assert_eq!(s.gpu_ekleri[1].satici, GpuSatici::Intel);
+        assert!(s.gpu_ekleri[1].paylasimli);
+        assert_eq!(s.gpu_ekleri[1].kullanim_kapsami, KullanimKapsami::KendiSurecleri);
+        assert_eq!(s.satir.ag.len(), 4);
+        assert_eq!(s.satir.fanlar.len(), 2);
         let json = serde_json::to_string(&s).unwrap();
-        let geri: AjanSatiri = serde_json::from_str(&json).unwrap();
-        assert_eq!(geri.ajan.olcum.cpu.cekirdekler.len(), 8);
-        assert_eq!(geri.ag.len(), 4);
-        assert_eq!(geri.fanlar.len(), 2);
+        let geri: TamSatir = serde_json::from_str(&json).unwrap();
+        assert_eq!(geri.satir.ajan.olcum.cpu.cekirdekler.len(), 8);
+        assert_eq!(geri.gpu_ekleri.len(), 2);
+        assert_eq!(geri.satir.ag.len(), 4);
+        assert_eq!(geri.satir.fanlar.len(), 2);
 
         // Sanal arayüzler toplama dahil edilmez.
-        let (fiz_i, fiz_y) = s.ag_toplami().unwrap();
-        let beklenen_i = s.ag[0].indirme_bayt_sn.unwrap() + s.ag[1].indirme_bayt_sn.unwrap();
-        let beklenen_y = s.ag[0].yukleme_bayt_sn.unwrap() + s.ag[1].yukleme_bayt_sn.unwrap();
+        let (fiz_i, fiz_y) = s.satir.ag_toplami().unwrap();
+        let beklenen_i =
+            s.satir.ag[0].indirme_bayt_sn.unwrap() + s.satir.ag[1].indirme_bayt_sn.unwrap();
+        let beklenen_y =
+            s.satir.ag[0].yukleme_bayt_sn.unwrap() + s.satir.ag[1].yukleme_bayt_sn.unwrap();
         assert_eq!((fiz_i, fiz_y), (beklenen_i, beklenen_y));
     }
 
     #[test]
-    fn eski_ajan_satiri_ag_ve_fan_bos_olarak_ayristirilir() {
-        let eski_json = r#"{"zaman_ms":1700000000000,"cpu":{"kullanim_yuzde":12.5}}"#;
-        let satir: AjanSatiri = serde_json::from_str(eski_json).unwrap();
-        assert_eq!(satir.ajan.olcum.zaman_ms, 1_700_000_000_000);
-        assert!((satir.ajan.olcum.cpu.kullanim_yuzde - 12.5).abs() < 0.01);
-        assert!(satir.ag.is_empty());
-        assert!(satir.fanlar.is_empty());
-        assert_eq!(satir.ag_toplami(), None);
+    fn eski_ajan_satiri_tam_satir_olarak_ayristirilir_ve_gpu_eki_varsayilan_eslenir() {
+        let eski_json = r#"{"zaman_ms":1700000000000,"cpu":{"kullanim_yuzde":12.5},"gpular":[{"ad":"RTX 3060"}]}"#;
+        let tam: TamSatir = serde_json::from_str(eski_json).unwrap();
+        assert_eq!(tam.satir.ajan.olcum.zaman_ms, 1_700_000_000_000);
+        assert!((tam.satir.ajan.olcum.cpu.kullanim_yuzde - 12.5).abs() < 0.01);
+        assert!(tam.satir.ag.is_empty());
+        assert!(tam.satir.fanlar.is_empty());
+        assert_eq!(tam.satir.ag_toplami(), None);
+        assert!(tam.gpu_ekleri.is_empty());
+
+        let eslenmis = gpu_eklerini_esle(&tam.satir.ajan.olcum.gpular, &tam.gpu_ekleri);
+        assert_eq!(eslenmis.len(), 1);
+        assert_eq!(eslenmis[0].satici, GpuSatici::Nvidia);
+        assert!(!eslenmis[0].paylasimli);
+        assert!(!eslenmis[0].uykuda);
+    }
+
+    #[test]
+    fn gpu_ekleri_eksik_veya_fazla_olursa_guvenle_eslenir() {
+        let gpular = vec![
+            Gpu {
+                ad: "Kart A".to_owned(),
+                ..Default::default()
+            },
+            Gpu {
+                ad: "Kart B".to_owned(),
+                ..Default::default()
+            },
+        ];
+        let tek_ek = vec![GpuEki {
+            satici: GpuSatici::Intel,
+            paylasimli: true,
+            pci: "0000:00:02.0".to_owned(),
+            ..Default::default()
+        }];
+        let eslenmis = gpu_eklerini_esle(&gpular, &tek_ek);
+        assert_eq!(eslenmis.len(), 2);
+        assert_eq!(eslenmis[0].satici, GpuSatici::Intel);
+        assert!(eslenmis[0].paylasimli);
+        assert_eq!(eslenmis[1].satici, GpuSatici::Nvidia);
+        assert!(!eslenmis[1].paylasimli);
+
+        // Fazla ek gelirse kart sayısında kesilir.
+        let uc_ek = vec![
+            GpuEki {
+                satici: GpuSatici::Amd,
+                ..Default::default()
+            },
+            GpuEki {
+                satici: GpuSatici::Intel,
+                paylasimli: true,
+                ..Default::default()
+            },
+            GpuEki {
+                satici: GpuSatici::Bilinmiyor,
+                ..Default::default()
+            },
+        ];
+        let kesilmis = gpu_eklerini_esle(&gpular, &uc_ek);
+        assert_eq!(kesilmis.len(), 2);
+        assert_eq!(kesilmis[0].satici, GpuSatici::Amd);
+        assert_eq!(kesilmis[1].satici, GpuSatici::Intel);
+    }
+
+    #[test]
+    fn demo_amd_harici_uykuya_gecer_ve_apu_paylasimlidir() {
+        let aktif = demo_olcum_uret(5, 1_700_000_005_000, DemoKipi::Amd, Dil::Tr);
+        assert_eq!(aktif.satir.ajan.olcum.gpular.len(), 2);
+        assert_eq!(aktif.gpu_ekleri.len(), 2);
+        assert_eq!(aktif.gpu_ekleri[0].satici, GpuSatici::Amd);
+        assert!(!aktif.gpu_ekleri[0].paylasimli);
+        assert!(!aktif.gpu_ekleri[0].uykuda);
+        assert!(aktif.satir.ajan.olcum.gpular[0].kullanim_yuzde.is_some());
+        assert!(aktif.gpu_ekleri[0].sicaklik_nokta_c.is_some());
+        assert!(aktif.gpu_ekleri[0].sicaklik_bellek_c.is_some());
+        assert!(aktif.gpu_ekleri[0].fan_devir.is_some());
+
+        // APU her zaman uyanık ve paylaşımlı, BIOS RAM + RAM'den kullanıyor + işlemci dahil güç.
+        assert_eq!(aktif.gpu_ekleri[1].satici, GpuSatici::Amd);
+        assert!(aktif.gpu_ekleri[1].paylasimli);
+        assert!(!aktif.gpu_ekleri[1].uykuda);
+        assert!(aktif.gpu_ekleri[1].guc_cpu_dahil);
+        assert!(aktif.satir.ajan.olcum.gpular[1].vram_toplam.is_some());
+        assert!(aktif.gpu_ekleri[1].paylasimli_kullanilan.is_some());
+
+        // 20..29 adımlarında harici kart uyur ve ölçüm alanları boş kalır.
+        let uykuda = demo_olcum_uret(24, 1_700_000_024_000, DemoKipi::Amd, Dil::Tr);
+        assert!(uykuda.gpu_ekleri[0].uykuda);
+        assert!(uykuda.satir.ajan.olcum.gpular[0].kullanim_yuzde.is_none());
+        assert!(uykuda.satir.ajan.olcum.gpular[0].sicaklik_c.is_none());
+        assert!(!uykuda.gpu_ekleri[1].uykuda);
     }
 
     #[test]
@@ -714,7 +1085,7 @@ mod testler {
             1000,
         )
         .into_iter()
-        .map(|s| s.ajan)
+        .map(|s| s.satir.ajan)
         .collect();
         let durum = crate::teshis_durum::ozet_durumunu_sec(&yigin, &[], &ayar);
         match durum {
@@ -744,7 +1115,7 @@ mod testler {
             1000,
         )
         .into_iter()
-        .map(|s| s.ajan)
+        .map(|s| s.satir.ajan)
         .collect();
         let durum = crate::teshis_durum::ozet_durumunu_sec(&yigin, &[], &ayar);
         assert_eq!(
@@ -768,13 +1139,13 @@ mod testler {
 
         assert!(olay_gonder(
             &tx,
-            VeriOlayi::Olcum(AjanSatiri::default()),
+            VeriOlayi::Olcum(TamSatir::default()),
             &durdur
         ));
         // İkinci ölçüm kanal doluyken bloklanmadan düşer
         assert!(olay_gonder(
             &tx,
-            VeriOlayi::Olcum(AjanSatiri::default()),
+            VeriOlayi::Olcum(TamSatir::default()),
             &durdur
         ));
 
@@ -787,5 +1158,47 @@ mod testler {
         durdur.store(false, Ordering::Relaxed);
         assert!(olay_gonder(&tx, VeriOlayi::Koptu, &durdur));
         assert!(matches!(rx.recv().unwrap(), VeriOlayi::Koptu));
+    }
+}
+
+#[cfg(test)]
+#[path = "../../ortak/tests/rastgele.rs"]
+mod rastgele;
+
+#[cfg(test)]
+mod bozuk_girdi {
+    use super::*;
+    use crate::baslangic::autostart_anahtarini_duzenle_bayt;
+    use crate::gecmis::Gecmis;
+    use crate::teshis_durum::TeshisTamponu;
+
+    /// Demo satırı bütünüyle sığsın, bozulup uzayan satır da sınırı denesin.
+    const SINIR: usize = 16 * 1024;
+
+    #[test]
+    fn bozuk_ajan_akisi() {
+        let ornek = serde_json::to_string(&demo_olcum_uret(3, 1_800_000_000_000, DemoKipi::Sorun, Dil::Tr)).unwrap() + "\n";
+        let ayar = ortak::ayar::Ayar::metinden("");
+        let (mut g, mut t) = (Gecmis::ayardan(&ayar), TeshisTamponu::ayardan(&ayar));
+        rastgele::dene("ajan akışı", 12, |r| {
+            let ham = r.boz(&[&ornek]);
+            let (mut okur, mut tampon) = (&ham[..], Vec::new());
+            while sinirli_satir_oku(&mut okur, SINIR, &mut tampon).unwrap() != SatirDurumu::Son {
+                assert!(tampon.len() <= SINIR);
+                if let Ok(s) = serde_json::from_slice::<TamSatir>(&tampon) {
+                    g.kaydet_tam_satir(&s, ayar.gpu_secimi);
+                    t.ekle(s.satir.ajan);
+                }
+            }
+        });
+    }
+
+    #[test]
+    fn bozuk_autostart_kaydi() {
+        rastgele::dene("başlangıç kaydı", 13, |r| {
+            let m = r.boz(&["[Desktop Entry]\r\nName=a\nX-GNOME-Autostart-enabled=true\n[X]\nExec=b\n"]);
+            let yeni = autostart_anahtarini_duzenle_bayt(&m, false);
+            assert!(yeni.len() <= m.len() + 128);
+        });
     }
 }

@@ -1,6 +1,8 @@
 //! Geçmiş sayfası grafikleri için seyreltme önbelleği (CPU, GPU, bellek, sıcaklık, disk, ağ).
 
-use crate::kara_kutu::{bellek_yuzde, parcalari_seyrelt, seriyi_parcala, ZamanNoktasi};
+use crate::kara_kutu::{
+    bellek_yuzde, gpu_kaydi_bul, parcalari_seyrelt, seriyi_parcala, ZamanNoktasi,
+};
 use crate::sayfalar::gecmis::grafikler::GrafikVerisi;
 
 /// Piksel genişliği veya veri değişmediği sürece yeniden hesaplanmayan seyreltme önbelleği.
@@ -64,18 +66,12 @@ impl SeyreltmeOnbellegi {
         self.sicaklik_gpular.clear();
         for (sira, ad) in &veri.gpu_anahtarlari {
             let ham_k = seriyi_parcala(k, a, |r| {
-                r.gpular
-                    .get(*sira)
-                    .filter(|g| g.ad == *ad)
-                    .and_then(|g| g.kullanim)
+                gpu_kaydi_bul(&r.gpular, *sira, ad).and_then(|g| g.kullanim)
             });
             self.gpular.push(parcalari_seyrelt(&ham_k, bas, son, sutun));
 
             let ham_s = seriyi_parcala(k, a, |r| {
-                r.gpular
-                    .get(*sira)
-                    .filter(|g| g.ad == *ad)
-                    .and_then(|g| g.sicaklik_c)
+                gpu_kaydi_bul(&r.gpular, *sira, ad).and_then(|g| g.sicaklik_c)
             });
             self.sicaklik_gpular
                 .push(parcalari_seyrelt(&ham_s, bas, son, sutun));

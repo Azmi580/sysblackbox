@@ -2,6 +2,7 @@
 //! (iki zaman aralığının karşılaştırması) kiplerini bir arada sunar.
 
 mod arka_plan;
+pub(crate) use arka_plan::silme_onayi_goster;
 mod bicimle;
 mod grafikler;
 mod kars_bicim;
@@ -30,7 +31,7 @@ use crate::kara_kutu::{
     demo_verisi_uret, yuklenen_veri_hazirla, Aralik, ArkaPlanIstek, GecmisDurumu, KlavyeKomutu,
 };
 use crate::sayfalar::gecmis::arka_plan::{
-    baslat as arka_plan_baslat, silme_onayi_goster, simdiki_zaman_ms, ArkaPlanYanit,
+    baslat as arka_plan_baslat, simdiki_zaman_ms, ArkaPlanYanit,
 };
 use crate::sayfalar::gecmis::bicimle::{bagli_secim_cubugu, sil_karti_kur};
 use crate::sayfalar::gecmis::karsilastirma::KarsilastirmaGorunumu;

@@ -12,7 +12,7 @@ use gtk::glib;
 use ortak::kayit::ProgramFarki;
 use ortak::metin::{doldur, metin, Dil, Metin};
 
-use crate::kara_kutu::bellek_yuzde;
+use crate::kara_kutu::{bellek_yuzde, gpu_kaydi_bul};
 use crate::kara_kutu::karsilastirma::{
     hazir_aralik_hesapla, ozel_gun_dilimi, FarkOlcusu, HazirSecim, KarsilastirmaAraligi,
     KarsilastirmaSonucu, OzelAralikHatasi,
@@ -558,22 +558,34 @@ impl KarsilastirmaGorunumu {
             belirgin_yon(&sonuc.farklar, |o| matches!(o, FarkOlcusu::Cpu)),
         );
 
-        // GPU(lar) — kart başına
+        // GPU(lar) — kart başına (ad + aynı ad sırası ile; sıra değişse de karışmaz)
         let gpular = gpu_anahtarlari_birlestir(a, b);
         let coklu_gpu = gpular.len() > 1;
+        let gpu_gorunen_ad = |sira: usize, ad: &str| -> String {
+            let temiz = ad.trim();
+            if temiz.is_empty() {
+                format!("GPU {}", sira + 1)
+            } else if gpular.iter().filter(|(_, d)| d == ad).count() > 1 {
+                format!("{temiz} #{}", sira + 1)
+            } else {
+                temiz.to_owned()
+            }
+        };
         for (sira, ad) in &gpular {
             let ga = a
-                .and_then(|k| k.gpular.get(*sira))
-                .filter(|g| &g.ad == ad)
+                .and_then(|k| gpu_kaydi_bul(&k.gpular, *sira, ad))
                 .and_then(|g| g.kullanim);
             let gb = b
-                .and_then(|k| k.gpular.get(*sira))
-                .filter(|g| &g.ad == ad)
+                .and_then(|k| gpu_kaydi_bul(&k.gpular, *sira, ad))
                 .and_then(|g| g.kullanim);
             if ga.is_some() || gb.is_some() {
-                let baslik = if coklu_gpu { ad.as_str() } else { m.sayfa_gpu };
+                let baslik = if coklu_gpu {
+                    gpu_gorunen_ad(*sira, ad)
+                } else {
+                    m.sayfa_gpu.to_owned()
+                };
                 ekle(
-                    baslik,
+                    &baslik,
                     ga.map(|d| ort_tepe_yuzde_yazi(d, self.dil, m)),
                     gb.map(|d| ort_tepe_yuzde_yazi(d, self.dil, m)),
                     puan_fark_yazi(ga.map(|d| d.ort), gb.map(|d| d.ort), self.dil, m, false),
@@ -611,16 +623,15 @@ impl KarsilastirmaGorunumu {
         // GPU sıcaklığı (kart başına)
         for (sira, ad) in &gpular {
             let gsa = a
-                .and_then(|k| k.gpular.get(*sira))
-                .filter(|g| &g.ad == ad)
+                .and_then(|k| gpu_kaydi_bul(&k.gpular, *sira, ad))
                 .and_then(|g| g.sicaklik_c);
             let gsb = b
-                .and_then(|k| k.gpular.get(*sira))
-                .filter(|g| &g.ad == ad)
+                .and_then(|k| gpu_kaydi_bul(&k.gpular, *sira, ad))
                 .and_then(|g| g.sicaklik_c);
             if gsa.is_some() || gsb.is_some() {
                 let baslik = if coklu_gpu {
-                    doldur(m.kars_gpu_kart_sicaklik_ad, &[("kart", ad)])
+                    let gorunen = gpu_gorunen_ad(*sira, ad);
+                    doldur(m.kars_gpu_kart_sicaklik_ad, &[("kart", &gorunen)])
                 } else {
                     m.kars_gpu_sicaklik_ad.to_owned()
                 };

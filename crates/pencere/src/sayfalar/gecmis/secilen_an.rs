@@ -342,7 +342,12 @@ impl SecilenAnKarti {
         for (i, g) in k.gpular.iter().enumerate() {
             if let Some(c) = g.sicaklik_c {
                 let etiket = if coklu_gpu {
-                    format!("GPU {}", i + 1)
+                    let temiz = g.ad.trim();
+                    if temiz.is_empty() {
+                        format!("GPU {}", i + 1)
+                    } else {
+                        temiz.to_owned()
+                    }
                 } else {
                     "GPU".to_owned()
                 };

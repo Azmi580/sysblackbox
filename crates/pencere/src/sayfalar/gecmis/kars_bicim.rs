@@ -87,7 +87,12 @@ pub fn fark_cumlesi(fark: &BelirginFark, dil: Dil, m: &'static Metin) -> String 
 pub fn gpu_anahtarlari_birlestir(a: Option<&Kayit>, b: Option<&Kayit>) -> Vec<(usize, String)> {
     let mut liste: Vec<(usize, String)> = Vec::new();
     for kayit in [a, b].into_iter().flatten() {
-        for (sira, g) in kayit.gpular.iter().enumerate() {
+        let mut sayac: std::collections::HashMap<&str, usize> = std::collections::HashMap::new();
+        for g in &kayit.gpular {
+            let sira = *sayac
+                .entry(g.ad.as_str())
+                .and_modify(|n| *n += 1)
+                .or_insert(0);
             if !liste.iter().any(|(s, ad)| *s == sira && *ad == g.ad) {
                 liste.push((sira, g.ad.clone()));
             }

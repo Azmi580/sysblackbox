@@ -128,6 +128,15 @@ pub fn ort_tepe_yuzde(ort: f64, tepe: f64, dil: Dil, m: &'static Metin) -> Strin
     doldur(m.gecmis_ort_tepe, &[("ort", &o), ("tepe", &t)])
 }
 
+fn gpu_etiketi(ad: &str, sira: usize) -> String {
+    let temiz = ad.trim();
+    if temiz.is_empty() {
+        format!("GPU {}", sira + 1)
+    } else {
+        temiz.to_owned()
+    }
+}
+
 pub fn gpu_baslik_yazi(k: &Kayit, ozet_kipi: bool, dil: Dil, m: &'static Metin) -> String {
     let coklu = k.gpular.len() > 1;
     let parcalar: Vec<String> = k
@@ -150,7 +159,7 @@ pub fn gpu_baslik_yazi(k: &Kayit, ozet_kipi: bool, dil: Dil, m: &'static Metin) 
                 yuzde_tam(d.ort as f32, dil)
             };
             if coklu {
-                Some(format!("GPU {} {deger}", i + 1))
+                Some(format!("{} {deger}", gpu_etiketi(&g.ad, i)))
             } else {
                 Some(deger)
             }
@@ -178,7 +187,7 @@ pub fn sicaklik_baslik_yazi(k: &Kayit, ozet_kipi: bool) -> String {
     for (i, g) in k.gpular.iter().enumerate() {
         if let Some(c) = g.sicaklik_c {
             let etiket = if coklu_gpu {
-                format!("GPU {}", i + 1)
+                gpu_etiketi(&g.ad, i)
             } else {
                 "GPU".to_owned()
             };

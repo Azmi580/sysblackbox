@@ -26,7 +26,7 @@ use gtk::prelude::*;
 use ortak::ayar::Ayar;
 use ortak::gorunum::Palet;
 use ortak::metin::{metin, Dil, Metin};
-use ortak::olcum::{AjanSatiri, Olcum};
+use ortak::olcum::{AjanSatiri, Olcum, TamSatir};
 
 use crate::gecmis::Gecmis;
 use crate::renk::{durum_sinifi_uygula, Durum};
@@ -112,6 +112,11 @@ pub trait Sayfa {
         self.kullanilabilir(son_satir.map(|s| &s.ajan.olcum))
     }
 
+    /// Kart eklerini de içeren tam satıra göre kullanılabilirlik; varsayılan `kullanilabilir_satirdan`'a yönlenir.
+    fn kullanilabilir_tam_satirdan(&self, son_satir: Option<&TamSatir>) -> bool {
+        self.kullanilabilir_satirdan(son_satir.map(|s| &s.satir))
+    }
+
     /// `--sayfa <kimlik>` ile doğrudan açılışta sayfanın seçilip seçilemeyeceğini bildirir.
     /// Arka plan taraması geç tamamlanan sayfalar (ör. Konteynerler) bunu `true` döndürebilir.
     fn baslangicta_acilabilir(&self) -> bool {
@@ -141,6 +146,11 @@ pub trait Sayfa {
         self.kenar_ozeti(&satir.ajan.olcum, ayar)
     }
 
+    /// Kart eklerini de içeren tam satırdan kenar özeti; varsayılan `kenar_ozeti_satirdan`'a yönlenir.
+    fn kenar_ozeti_tam_satirdan(&self, satir: &TamSatir, ayar: &Ayar) -> Option<KenarOzet> {
+        self.kenar_ozeti_satirdan(&satir.satir, ayar)
+    }
+
     /// Sayfa görünür olduğunda çağrılır (ör. sayfaya özel arka plan işini başlatır).
     fn goster(&mut self) {}
 
@@ -153,6 +163,11 @@ pub trait Sayfa {
     /// Yeni ajan satırı geldiğinde yalnız görünür sayfa için çağrılır; varsayılan `guncelle`'ye yönlenir.
     fn guncelle_satirdan(&mut self, satir: &AjanSatiri, ayar: &Ayar) {
         self.guncelle(&satir.ajan.olcum, ayar);
+    }
+
+    /// Kart eklerini de içeren tam satır geldiğinde yalnız görünür sayfa için çağrılır.
+    fn guncelle_tam_satirdan(&mut self, satir: &TamSatir, ayar: &Ayar) {
+        self.guncelle_satirdan(&satir.satir, ayar);
     }
 
     /// Tema/palet değişiminde veya gerektiğinde grafikleri yeniden çizer.
@@ -312,6 +327,7 @@ pub fn kart_kutusu(baslik: Option<&str>) -> gtk::Box {
 /// Sistemden gelen metinler her zaman `set_text` ile yazılır; Pango markup yorumlanmaz.
 pub struct AnahtarDegerSatir {
     pub kutu: gtk::Box,
+    ad: gtk::Label,
     pub deger: gtk::Label,
 }
 
@@ -334,7 +350,11 @@ impl AnahtarDegerSatir {
         kutu.append(&ad);
         kutu.append(&deger);
 
-        Self { kutu, deger }
+        Self { kutu, ad, deger }
+    }
+
+    pub fn anahtar_ayarla(&self, metin: &str) {
+        self.ad.set_text(metin);
     }
 
     pub fn ayarla(&self, metin: &str) {
@@ -375,6 +395,7 @@ impl DurumRozet {
 /// Üstte küçük başlık, altta orta boy değer gösteren özet metrik bloğu.
 pub struct MetrikBlok {
     pub kutu: gtk::Box,
+    baslik: gtk::Label,
     pub deger: gtk::Label,
 }
 
@@ -395,7 +416,15 @@ impl MetrikBlok {
         kutu.append(&ust);
         kutu.append(&deger);
 
-        Self { kutu, deger }
+        Self {
+            kutu,
+            baslik: ust,
+            deger,
+        }
+    }
+
+    pub fn baslik_ayarla(&self, metin: &str) {
+        self.baslik.set_text(metin);
     }
 }
 

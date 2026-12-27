@@ -1,5 +1,8 @@
 #![forbid(unsafe_code)]
 
+mod ajan_yonet;
+mod ayar_yaz;
+mod ayarlar;
 mod baslangic;
 mod bicim;
 mod disk_sagligi;
@@ -37,10 +40,11 @@ const MINI_DEMO_UYGULAMA_KIMLIGI: &str = "io.github.azmi580.sysblackbox.MiniDemo
 pub struct Secenekler {
     pub demo: DemoKipi,
     pub mini: bool,
+    pub ayarlar: bool,
     pub baslangic_sayfasi: Option<String>,
 }
 
-/// Komut satırı bağımsız değişkenlerinden `--demo`, `--demo-sorun`, `--mini` ve `--sayfa` seçeneklerini ayrıştırır.
+/// Komut satırı bağımsız değişkenlerinden `--demo`, `--demo-sorun`, `--demo-amd`, `--mini`, `--ayarlar` ve `--sayfa` seçeneklerini ayrıştırır.
 pub fn secenekleri_ayristir<I, S>(argumanlar: I) -> Secenekler
 where
     I: IntoIterator<Item = S>,
@@ -53,12 +57,18 @@ where
         let s = arg.as_ref();
         if s == "--demo-sorun" {
             sonuc.demo = DemoKipi::Sorun;
-        } else if s == "--demo" {
+        } else if s == "--demo-amd" {
             if !matches!(sonuc.demo, DemoKipi::Sorun) {
+                sonuc.demo = DemoKipi::Amd;
+            }
+        } else if s == "--demo" {
+            if matches!(sonuc.demo, DemoKipi::Yok) {
                 sonuc.demo = DemoKipi::Normal;
             }
         } else if s == "--mini" {
             sonuc.mini = true;
+        } else if s == "--ayarlar" {
+            sonuc.ayarlar = true;
         } else if s == "--sayfa" {
             if let Some(deger) = it.next() {
                 let temiz = deger.as_ref().trim();
@@ -120,11 +130,27 @@ fn main() -> glib::ExitCode {
         None,
     );
     uygulama.add_main_option(
+        "demo-amd",
+        glib::Char::try_from('\0').unwrap(),
+        glib::OptionFlags::NONE,
+        glib::OptionArg::None,
+        m.cli_demo_amd_aciklama,
+        None,
+    );
+    uygulama.add_main_option(
         "mini",
         glib::Char::from(0),
         glib::OptionFlags::NONE,
         glib::OptionArg::None,
         m.cli_mini_aciklama,
+        None,
+    );
+    uygulama.add_main_option(
+        "ayarlar",
+        glib::Char::from(0),
+        glib::OptionFlags::NONE,
+        glib::OptionArg::None,
+        m.cli_ayarlar_aciklama,
         None,
     );
     uygulama.add_main_option(
@@ -151,6 +177,7 @@ fn main() -> glib::ExitCode {
                 dil_secimi,
                 dil,
                 secenekler.baslangic_sayfasi.as_deref(),
+                secenekler.ayarlar,
             );
         }
     });
@@ -172,6 +199,7 @@ mod testler {
             Secenekler {
                 demo: DemoKipi::Yok,
                 mini: false,
+                ayarlar: false,
                 baslangic_sayfasi: Some("disk".to_owned()),
             }
         );
@@ -182,6 +210,7 @@ mod testler {
             Secenekler {
                 demo: DemoKipi::Normal,
                 mini: false,
+                ayarlar: false,
                 baslangic_sayfasi: Some("islemler".to_owned()),
             }
         );
@@ -198,6 +227,7 @@ mod testler {
             Secenekler {
                 demo: DemoKipi::Sorun,
                 mini: false,
+                ayarlar: false,
                 baslangic_sayfasi: None,
             }
         );
@@ -209,6 +239,7 @@ mod testler {
             Secenekler {
                 demo: DemoKipi::Sorun,
                 mini: false,
+                ayarlar: false,
                 baslangic_sayfasi: Some("ozet".to_owned()),
             }
         );
@@ -222,6 +253,7 @@ mod testler {
             Secenekler {
                 demo: DemoKipi::Yok,
                 mini: true,
+                ayarlar: false,
                 baslangic_sayfasi: None,
             }
         );
@@ -232,6 +264,7 @@ mod testler {
             Secenekler {
                 demo: DemoKipi::Normal,
                 mini: true,
+                ayarlar: false,
                 baslangic_sayfasi: None,
             }
         );
@@ -242,6 +275,7 @@ mod testler {
             Secenekler {
                 demo: DemoKipi::Sorun,
                 mini: true,
+                ayarlar: false,
                 baslangic_sayfasi: None,
             }
         );
@@ -252,8 +286,63 @@ mod testler {
             Secenekler {
                 demo: DemoKipi::Yok,
                 mini: true,
+                ayarlar: false,
                 baslangic_sayfasi: Some("ozet".to_owned()),
             }
         );
+    }
+
+    #[test]
+    fn ayarlar_secenegi_ayristirilir() {
+        let s1 = secenekleri_ayristir(["sysblackbox", "--ayarlar"]);
+        assert_eq!(
+            s1,
+            Secenekler {
+                demo: DemoKipi::Yok,
+                mini: false,
+                ayarlar: true,
+                baslangic_sayfasi: None,
+            }
+        );
+
+        let s2 = secenekleri_ayristir(["sysblackbox", "--demo", "--ayarlar", "--sayfa=ozet"]);
+        assert_eq!(
+            s2,
+            Secenekler {
+                demo: DemoKipi::Normal,
+                mini: false,
+                ayarlar: true,
+                baslangic_sayfasi: Some("ozet".to_owned()),
+            }
+        );
+    }
+
+    #[test]
+    fn demo_amd_secenegi_ayristirilir() {
+        let s1 = secenekleri_ayristir(["sysblackbox", "--demo-amd"]);
+        assert_eq!(
+            s1,
+            Secenekler {
+                demo: DemoKipi::Amd,
+                mini: false,
+                ayarlar: false,
+                baslangic_sayfasi: None,
+            }
+        );
+        assert!(s1.demo.etkin());
+
+        let s2 = secenekleri_ayristir(["sysblackbox", "--demo", "--demo-amd", "--mini"]);
+        assert_eq!(
+            s2,
+            Secenekler {
+                demo: DemoKipi::Amd,
+                mini: true,
+                ayarlar: false,
+                baslangic_sayfasi: None,
+            }
+        );
+
+        let s3 = secenekleri_ayristir(["sysblackbox", "--demo-amd", "--demo-sorun"]);
+        assert_eq!(s3.demo, DemoKipi::Sorun);
     }
 }
