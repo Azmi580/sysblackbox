@@ -4,6 +4,7 @@
 use std::cell::Cell;
 use std::rc::Rc;
 
+use gtk::pango;
 use gtk::prelude::*;
 
 use ortak::ayar::Ayar;
@@ -67,19 +68,29 @@ impl BellekSayfasi {
         ust_satir.append(&durum_rozet.etiket);
         ram_kart.append(&ust_satir);
 
-        let ozet_satir = gtk::Box::new(gtk::Orientation::Horizontal, 16);
+        let ozet_satir = gtk::FlowBox::new();
+        ozet_satir.set_selection_mode(gtk::SelectionMode::None);
+        ozet_satir.set_homogeneous(false);
+        ozet_satir.set_column_spacing(16);
+        ozet_satir.set_row_spacing(4);
+        ozet_satir.set_min_children_per_line(1);
+        ozet_satir.set_max_children_per_line(2);
+
         let buyuk_yuzde = gtk::Label::new(None);
         buyuk_yuzde.set_text("—");
+        buyuk_yuzde.set_xalign(0.0);
         buyuk_yuzde.add_css_class("buyuk-yuzde");
 
         let ozet_boyut = gtk::Label::new(None);
         ozet_boyut.set_text("—");
+        ozet_boyut.set_xalign(0.0);
         ozet_boyut.set_valign(gtk::Align::End);
         ozet_boyut.set_margin_bottom(6);
+        ozet_boyut.set_ellipsize(pango::EllipsizeMode::End);
         ozet_boyut.add_css_class("orta-deger");
 
-        ozet_satir.append(&buyuk_yuzde);
-        ozet_satir.append(&ozet_boyut);
+        ozet_satir.insert(&buyuk_yuzde, -1);
+        ozet_satir.insert(&ozet_boyut, -1);
         ram_kart.append(&ozet_satir);
 
         // Bölümlü bellek çubuğu
@@ -106,20 +117,26 @@ impl BellekSayfasi {
         }
         ram_kart.append(&ram_cubuk);
 
-        // Renk açıklaması
-        let aciklama = gtk::Box::new(gtk::Orientation::Horizontal, 16);
-        aciklama.append(&renk_aciklama_ogesi("nokta-bellek", m.bellek_kullanilan));
-        aciklama.append(&renk_aciklama_ogesi("nokta-onbellek", m.bellek_onbellek));
-        aciklama.append(&renk_aciklama_ogesi("nokta-bos", m.bellek_kullanilabilir));
+        // Renk açıklaması (dar pencerede satıra akar)
+        let aciklama = gtk::FlowBox::new();
+        aciklama.set_selection_mode(gtk::SelectionMode::None);
+        aciklama.set_homogeneous(false);
+        aciklama.set_column_spacing(16);
+        aciklama.set_row_spacing(6);
+        aciklama.set_min_children_per_line(1);
+        aciklama.set_max_children_per_line(3);
+        aciklama.insert(&renk_aciklama_ogesi("nokta-bellek", m.bellek_kullanilan), -1);
+        aciklama.insert(&renk_aciklama_ogesi("nokta-onbellek", m.bellek_onbellek), -1);
+        aciklama.insert(&renk_aciklama_ogesi("nokta-bos", m.bellek_kullanilabilir), -1);
         ram_kart.append(&aciklama);
 
         // Sayısal döküm
         let dokum = gtk::FlowBox::new();
         dokum.set_selection_mode(gtk::SelectionMode::None);
         dokum.set_homogeneous(true);
-        dokum.set_column_spacing(16);
+        dokum.set_column_spacing(12);
         dokum.set_row_spacing(8);
-        dokum.set_min_children_per_line(2);
+        dokum.set_min_children_per_line(1);
         dokum.set_max_children_per_line(4);
 
         let kullanilan_blok = MetrikBlok::yeni(m.bellek_kullanilan);
@@ -180,6 +197,7 @@ impl BellekSayfasi {
         takas_baslik.set_text(m.bellek_takas_baslik);
         takas_baslik.set_xalign(0.0);
         takas_baslik.set_hexpand(true);
+        takas_baslik.set_ellipsize(pango::EllipsizeMode::End);
         takas_baslik.add_css_class("bolum-baslik");
 
         let takas_ozet = gtk::Label::new(None);

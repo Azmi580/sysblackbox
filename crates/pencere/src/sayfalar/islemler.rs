@@ -22,6 +22,19 @@ use crate::islem::sonlandir::{
 use crate::islem::{self, PencereIslem};
 use crate::sayfalar::{KenarGorsel, KenarOzet, Sayfa, SayfaGrubu};
 
+/// Varsayılan 1060×720 pencerede tablo alanı ~748 px'tir.
+/// Sütun genişlikleri toplamı: 200 + 60 + 74 + 64 + 88 + 88 + 88 + 84 = 746 px <= 748 px;
+/// böylece iki dilde de yatay kaydırmasız ve sayı kesilmeden sığar.
+/// `Ad` sütunu `expand = true` ile geniş pencerede kalan alanı alır, dar pencerede 200 px kalır.
+const SUTUN_AD: i32 = 200;
+const SUTUN_PID: i32 = 60;
+const SUTUN_KULLANICI: i32 = 74;
+const SUTUN_CPU: i32 = 64;
+const SUTUN_RAM: i32 = 88;
+const SUTUN_OKUMA: i32 = 88;
+const SUTUN_YAZMA: i32 = 88;
+const SUTUN_BEKLEME: i32 = 84;
+
 /// `bekleme-ms-sn` glib özelliği sonlu aralık (`-f64::MAX..=f64::MAX`) beklediği için
 /// ölçüm bulunmayan (`None`) satırları temsil eden işaret değeri. Geçerli tüm bekleme
 /// değerleri `>= 0.0` olduğundan `-1.0` sıralamada daima en küçük konumdadır (disk
@@ -200,25 +213,29 @@ impl IslemlerSayfasi {
         kok.set_vexpand(true);
         kok.set_hexpand(true);
 
-        // Üst araç çubuğu: arama + özet
-        let ust_satir = gtk::Box::new(gtk::Orientation::Horizontal, 12);
+        // Üst araç çubuğu: genişte arama kalan tüm alanı kaplar ve özet sağda durur,
+        // dar pencerede alt alta akar (FlowBox çocuk dolgusu olmadan kenarlara tam hizalı).
         let arama = gtk::SearchEntry::new();
         arama.set_placeholder_text(Some(m.islem_arama_ipucu));
         arama.set_hexpand(true);
+        arama.set_width_chars(10);
 
         let ozet_etiket = gtk::Label::new(None);
         ozet_etiket.set_text(m.islem_yukleniyor);
+        ozet_etiket.set_xalign(0.0);
+        ozet_etiket.set_ellipsize(pango::EllipsizeMode::End);
+        ozet_etiket.set_valign(gtk::Align::Center);
         ozet_etiket.add_css_class("soluk-yazi");
         ozet_etiket.add_css_class("sayisal");
 
-        ust_satir.append(&arama);
-        ust_satir.append(&ozet_etiket);
+        let ust_satir = AkanSatir::yeni(&arama, &ozet_etiket, 180, 12, 6);
         kok.append(&ust_satir);
 
         // Kısa bilgilendirme notu
         let cpu_notu = gtk::Label::new(None);
         cpu_notu.set_text(m.islem_cpu_notu);
         cpu_notu.set_xalign(0.0);
+        cpu_notu.set_wrap(true);
         cpu_notu.add_css_class("soluk-yazi");
         kok.append(&cpu_notu);
 
@@ -259,6 +276,7 @@ impl IslemlerSayfasi {
             m.islem_sutun_pid,
             "pid-yazi",
             true,
+            SUTUN_PID,
             gtk::CustomSorter::new(|a, b| {
                 let a = a.downcast_ref::<IslemSatir>().unwrap();
                 let b = b.downcast_ref::<IslemSatir>().unwrap();
@@ -272,6 +290,7 @@ impl IslemlerSayfasi {
             m.islem_sutun_kullanici,
             "kullanici",
             false,
+            SUTUN_KULLANICI,
             gtk::CustomSorter::new(|a, b| {
                 let a = a.downcast_ref::<IslemSatir>().unwrap();
                 let b = b.downcast_ref::<IslemSatir>().unwrap();
@@ -288,6 +307,7 @@ impl IslemlerSayfasi {
             m.islem_sutun_cpu,
             "cpu-yazi",
             true,
+            SUTUN_CPU,
             gtk::CustomSorter::new(|a, b| {
                 let a = a.downcast_ref::<IslemSatir>().unwrap();
                 let b = b.downcast_ref::<IslemSatir>().unwrap();
@@ -301,6 +321,7 @@ impl IslemlerSayfasi {
             m.islem_sutun_ram,
             "ram-yazi",
             true,
+            SUTUN_RAM,
             gtk::CustomSorter::new(|a, b| {
                 let a = a.downcast_ref::<IslemSatir>().unwrap();
                 let b = b.downcast_ref::<IslemSatir>().unwrap();
@@ -314,6 +335,7 @@ impl IslemlerSayfasi {
             m.islem_sutun_okuma,
             "disk-okuma-yazi",
             true,
+            SUTUN_OKUMA,
             gtk::CustomSorter::new(|a, b| {
                 let a = a.downcast_ref::<IslemSatir>().unwrap();
                 let b = b.downcast_ref::<IslemSatir>().unwrap();
@@ -327,6 +349,7 @@ impl IslemlerSayfasi {
             m.islem_sutun_yazma,
             "disk-yazma-yazi",
             true,
+            SUTUN_YAZMA,
             gtk::CustomSorter::new(|a, b| {
                 let a = a.downcast_ref::<IslemSatir>().unwrap();
                 let b = b.downcast_ref::<IslemSatir>().unwrap();
@@ -335,11 +358,12 @@ impl IslemlerSayfasi {
         );
         tablo.append_column(&yazma_sutun);
 
-        // 8. Bekleme gecikmesi (ms/sn)
+        // 8. Bekleme (ms/sn; ayrıntılı açıklama sütun başlığı ipucunda)
         let bekleme_sutun = metin_sutunu_kur(
             m.islem_sutun_bekleme,
             "bekleme-yazi",
             true,
+            SUTUN_BEKLEME,
             gtk::CustomSorter::new(|a, b| {
                 let a = a.downcast_ref::<IslemSatir>().unwrap();
                 let b = b.downcast_ref::<IslemSatir>().unwrap();
@@ -379,6 +403,9 @@ impl IslemlerSayfasi {
         tablo.set_model(Some(&secim));
 
         let kaydirma = gtk::ScrolledWindow::builder()
+            .hscrollbar_policy(gtk::PolicyType::Automatic)
+            .propagate_natural_width(false)
+            .min_content_width(100)
             .vexpand(true)
             .hexpand(true)
             .child(&tablo)
@@ -386,16 +413,19 @@ impl IslemlerSayfasi {
         kaydirma.add_css_class("panel-kart");
         kok.append(&kaydirma);
 
-        // Alt işlem eylem çubuğu
-        let alt_satir = gtk::Box::new(gtk::Orientation::Horizontal, 10);
-        alt_satir.set_valign(gtk::Align::Center);
-
+        // Alt işlem eylem çubuğu (genişte yan yana, dar pencerede düğmeler alt satırda;
+        // FlowBox çocuk dolgusu olmadan tablo kenarlarına tam hizalı).
         let engel_etiket = gtk::Label::new(None);
         engel_etiket.set_text(m.islem_secim_bekleniyor);
         engel_etiket.set_xalign(0.0);
         engel_etiket.set_hexpand(true);
-        engel_etiket.set_ellipsize(pango::EllipsizeMode::End);
+        engel_etiket.set_wrap(true);
+        engel_etiket.set_valign(gtk::Align::Center);
         engel_etiket.add_css_class("soluk-yazi");
+
+        let dugme_kutu = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+        dugme_kutu.set_halign(gtk::Align::End);
+        dugme_kutu.set_valign(gtk::Align::Center);
 
         let sonlandir_dugme = gtk::Button::with_label(m.islem_dugme_sonlandir);
         sonlandir_dugme.set_sensitive(false);
@@ -404,9 +434,10 @@ impl IslemlerSayfasi {
         zorla_dugme.add_css_class("destructive-action");
         zorla_dugme.set_sensitive(false);
 
-        alt_satir.append(&engel_etiket);
-        alt_satir.append(&sonlandir_dugme);
-        alt_satir.append(&zorla_dugme);
+        dugme_kutu.append(&sonlandir_dugme);
+        dugme_kutu.append(&zorla_dugme);
+
+        let alt_satir = AkanSatir::yeni(&engel_etiket, &dugme_kutu, 160, 10, 8);
         kok.append(&alt_satir);
 
         let mevcut_pid = kendi_pid();
@@ -864,6 +895,7 @@ fn ad_sutunu_kur(baslik: &str) -> gtk::ColumnViewColumn {
         ad.set_ellipsize(pango::EllipsizeMode::End);
 
         let grup = gtk::Label::new(None);
+        grup.set_ellipsize(pango::EllipsizeMode::End);
         grup.add_css_class("soluk-yazi");
 
         kutu.append(&simge);
@@ -931,6 +963,7 @@ fn ad_sutunu_kur(baslik: &str) -> gtk::ColumnViewColumn {
     });
 
     let sutun = gtk::ColumnViewColumn::new(Some(baslik), Some(fabrika));
+    sutun.set_fixed_width(SUTUN_AD);
     sutun.set_expand(true);
     sutun.set_resizable(true);
     sutun.set_sorter(Some(&sirala));
@@ -941,6 +974,7 @@ fn metin_sutunu_kur(
     baslik: &str,
     ozellik: &'static str,
     saga_yasla: bool,
+    genislik: i32,
     sirala: gtk::CustomSorter,
 ) -> gtk::ColumnViewColumn {
     let fabrika = gtk::SignalListItemFactory::new();
@@ -992,9 +1026,211 @@ fn metin_sutunu_kur(
     }
 
     let sutun = gtk::ColumnViewColumn::new(Some(baslik), Some(fabrika));
+    sutun.set_fixed_width(genislik);
     sutun.set_resizable(true);
     sutun.set_sorter(Some(&sirala));
     sutun
+}
+
+/// İki bileşenli uyarlanır satır: yeterli genişlikte ilk bileşen kalan tüm alanı alır,
+/// ikinci bileşen sağ kenarda doğal genişliğinde durur; dar pencerede alt alta akar.
+/// `FlowBox` çocuk dolgusu eklemediğinden sayfa kenarlarına tam hizalı kalır.
+mod akan_satir {
+    use std::cell::Cell;
+
+    use gtk::glib;
+    use gtk::prelude::*;
+    use gtk::subclass::prelude::*;
+
+    pub(super) struct AkanSatirDuzeni {
+        pub(super) ilk_en_az_yatay: Cell<i32>,
+        pub(super) yatay_bosluk: Cell<i32>,
+        pub(super) dikey_bosluk: Cell<i32>,
+    }
+
+    impl Default for AkanSatirDuzeni {
+        fn default() -> Self {
+            Self {
+                ilk_en_az_yatay: Cell::new(160),
+                yatay_bosluk: Cell::new(10),
+                dikey_bosluk: Cell::new(6),
+            }
+        }
+    }
+
+    #[glib::object_subclass]
+    impl ObjectSubclass for AkanSatirDuzeni {
+        const NAME: &'static str = "SysblackboxAkanSatirDuzeni";
+        type Type = super::AkanSatirDuzeni;
+        type ParentType = gtk::LayoutManager;
+    }
+
+    impl ObjectImpl for AkanSatirDuzeni {}
+
+    impl LayoutManagerImpl for AkanSatirDuzeni {
+        fn request_mode(&self, _widget: &gtk::Widget) -> gtk::SizeRequestMode {
+            gtk::SizeRequestMode::HeightForWidth
+        }
+
+        fn measure(
+            &self,
+            widget: &gtk::Widget,
+            orientation: gtk::Orientation,
+            for_size: i32,
+        ) -> (i32, i32, i32, i32) {
+            let Some(ilk) = widget.first_child() else {
+                return (0, 0, -1, -1);
+            };
+            let Some(son) = ilk.next_sibling() else {
+                return ilk.measure(orientation, for_size);
+            };
+
+            let y_bos = self.yatay_bosluk.get();
+            let d_bos = self.dikey_bosluk.get();
+            let (ilk_min_w, ilk_nat_w, _, _) = ilk.measure(gtk::Orientation::Horizontal, -1);
+            let (son_min_w, son_nat_w, _, _) = son.measure(gtk::Orientation::Horizontal, -1);
+            let yatay_gerekli = self.ilk_en_az_yatay.get().max(ilk_min_w) + y_bos + son_nat_w;
+
+            match orientation {
+                gtk::Orientation::Horizontal => {
+                    let min_w = ilk_min_w.max(son_min_w);
+                    let nat_w = (ilk_nat_w.max(self.ilk_en_az_yatay.get()) + y_bos + son_nat_w)
+                        .max(min_w);
+                    (min_w, nat_w, -1, -1)
+                }
+                gtk::Orientation::Vertical => {
+                    let yatay = for_size < 0 || for_size >= yatay_gerekli;
+                    if yatay {
+                        let son_w = if for_size < 0 {
+                            -1
+                        } else {
+                            son_nat_w.min(for_size)
+                        };
+                        let ilk_w = if for_size < 0 {
+                            -1
+                        } else {
+                            (for_size - son_w - y_bos).max(ilk_min_w)
+                        };
+                        let (i_min, i_nat, _, _) = ilk.measure(gtk::Orientation::Vertical, ilk_w);
+                        let (s_min, s_nat, _, _) = son.measure(gtk::Orientation::Vertical, son_w);
+                        (i_min.max(s_min), i_nat.max(s_nat), -1, -1)
+                    } else {
+                        let (i_min, i_nat, _, _) =
+                            ilk.measure(gtk::Orientation::Vertical, for_size.max(ilk_min_w));
+                        let (s_min, s_nat, _, _) =
+                            son.measure(gtk::Orientation::Vertical, for_size.max(son_min_w));
+                        (i_min + d_bos + s_min, i_nat + d_bos + s_nat, -1, -1)
+                    }
+                }
+                _ => (0, 0, -1, -1),
+            }
+        }
+
+        fn allocate(&self, widget: &gtk::Widget, width: i32, height: i32, _baseline: i32) {
+            if width <= 0 || height <= 0 {
+                return;
+            }
+            let Some(ilk) = widget.first_child() else {
+                return;
+            };
+            let Some(son) = ilk.next_sibling() else {
+                if ilk.should_layout() {
+                    ilk.size_allocate(&gtk::Allocation::new(0, 0, width, height), -1);
+                }
+                return;
+            };
+
+            let y_bos = self.yatay_bosluk.get();
+            let d_bos = self.dikey_bosluk.get();
+            let (ilk_min_w, _, _, _) = ilk.measure(gtk::Orientation::Horizontal, -1);
+            let (son_min_w, son_nat_w, _, _) = son.measure(gtk::Orientation::Horizontal, -1);
+            let yatay_gerekli = self.ilk_en_az_yatay.get().max(ilk_min_w) + y_bos + son_nat_w;
+
+            if width >= yatay_gerekli {
+                let son_w = son_nat_w.min(width);
+                let ilk_w = (width - son_w - y_bos).max(0);
+                if ilk.should_layout() {
+                    ilk.size_allocate(&gtk::Allocation::new(0, 0, ilk_w, height), -1);
+                }
+                if son.should_layout() {
+                    son.size_allocate(&gtk::Allocation::new(ilk_w + y_bos, 0, son_w, height), -1);
+                }
+            } else {
+                let (i_min, i_nat, _, _) =
+                    ilk.measure(gtk::Orientation::Vertical, width.max(ilk_min_w));
+                let (s_min, _, _, _) =
+                    son.measure(gtk::Orientation::Vertical, width.max(son_min_w));
+                let ilk_h = i_nat.min((height - d_bos - s_min).max(i_min));
+                let son_y = ilk_h + d_bos;
+                let son_h = (height - son_y).max(s_min);
+                if ilk.should_layout() {
+                    ilk.size_allocate(&gtk::Allocation::new(0, 0, width, ilk_h), -1);
+                }
+                if son.should_layout() {
+                    son.size_allocate(&gtk::Allocation::new(0, son_y, width, son_h), -1);
+                }
+            }
+        }
+    }
+
+    #[derive(Default)]
+    pub(super) struct AkanSatir;
+
+    #[glib::object_subclass]
+    impl ObjectSubclass for AkanSatir {
+        const NAME: &'static str = "SysblackboxAkanSatir";
+        type Type = super::AkanSatir;
+        type ParentType = gtk::Widget;
+
+        fn class_init(klass: &mut Self::Class) {
+            klass.set_layout_manager_type::<super::AkanSatirDuzeni>();
+        }
+    }
+
+    impl ObjectImpl for AkanSatir {
+        fn dispose(&self) {
+            while let Some(c) = self.obj().first_child() {
+                c.unparent();
+            }
+        }
+    }
+
+    impl WidgetImpl for AkanSatir {}
+}
+
+glib::wrapper! {
+    struct AkanSatirDuzeni(ObjectSubclass<akan_satir::AkanSatirDuzeni>)
+        @extends gtk::LayoutManager;
+}
+
+glib::wrapper! {
+    struct AkanSatir(ObjectSubclass<akan_satir::AkanSatir>)
+        @extends gtk::Widget;
+}
+
+impl AkanSatir {
+    fn yeni(
+        ilk: &impl IsA<gtk::Widget>,
+        son: &impl IsA<gtk::Widget>,
+        ilk_en_az_yatay: i32,
+        yatay_bosluk: i32,
+        dikey_bosluk: i32,
+    ) -> Self {
+        use gtk::subclass::prelude::ObjectSubclassIsExt;
+        let satir: Self = glib::Object::new();
+        if let Some(duzen) = satir
+            .layout_manager()
+            .and_downcast::<AkanSatirDuzeni>()
+        {
+            let imp = duzen.imp();
+            imp.ilk_en_az_yatay.set(ilk_en_az_yatay);
+            imp.yatay_bosluk.set(yatay_bosluk);
+            imp.dikey_bosluk.set(dikey_bosluk);
+        }
+        ilk.set_parent(&satir);
+        son.set_parent(&satir);
+        satir
+    }
 }
 
 /// GTK 4.6'da `ColumnViewColumn`'un ipucu özelliği olmadığından, başlık satırındaki

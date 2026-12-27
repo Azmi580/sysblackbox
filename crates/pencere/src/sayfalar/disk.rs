@@ -240,6 +240,7 @@ impl DiskSayfasi {
             let ad_etiket = gtk::Label::new(None);
             ad_etiket.set_text(ad);
             ad_etiket.set_xalign(0.0);
+            ad_etiket.set_ellipsize(pango::EllipsizeMode::End);
             ad_etiket.add_css_class("bolum-baslik");
 
             let boyut_etiket = gtk::Label::new(None);
@@ -269,29 +270,33 @@ impl DiskSayfasi {
 
             let dil = self.baglam.dil;
             let m = metin(dil);
-            // Anlık hız ve meşguliyet satırı
-            let hiz_satir = gtk::Box::new(gtk::Orientation::Horizontal, 20);
+            // Anlık hız ve meşguliyet satırı (dar pencerede alt satıra akar)
+            let hiz_satir = gtk::FlowBox::new();
+            hiz_satir.set_selection_mode(gtk::SelectionMode::None);
+            hiz_satir.set_homogeneous(false);
+            hiz_satir.set_column_spacing(20);
+            hiz_satir.set_row_spacing(8);
+            hiz_satir.set_min_children_per_line(1);
+            hiz_satir.set_max_children_per_line(3);
 
             let (okuma_kutu, okuma_deger) = hiz_gostergesi("nokta-okuma", m.disk_okuma);
             let (yazma_kutu, yazma_deger) = hiz_gostergesi("nokta-yazma", m.disk_yazma);
 
             let mesgul_kutu = gtk::Box::new(gtk::Orientation::Vertical, 2);
-            mesgul_kutu.set_hexpand(true);
-            mesgul_kutu.set_halign(gtk::Align::End);
             let mesgul_ad = gtk::Label::new(None);
             mesgul_ad.set_text(m.disk_mesguliyet);
-            mesgul_ad.set_xalign(1.0);
+            mesgul_ad.set_xalign(0.0);
             mesgul_ad.add_css_class("soluk-yazi");
             let mesgul_deger = gtk::Label::new(None);
             mesgul_deger.set_text("—");
-            mesgul_deger.set_xalign(1.0);
+            mesgul_deger.set_xalign(0.0);
             mesgul_deger.add_css_class("orta-deger");
             mesgul_kutu.append(&mesgul_ad);
             mesgul_kutu.append(&mesgul_deger);
 
-            hiz_satir.append(&okuma_kutu);
-            hiz_satir.append(&yazma_kutu);
-            hiz_satir.append(&mesgul_kutu);
+            hiz_satir.insert(&okuma_kutu, -1);
+            hiz_satir.insert(&yazma_kutu, -1);
+            hiz_satir.insert(&mesgul_kutu, -1);
             kart.append(&hiz_satir);
 
             // Grafik başlığı
@@ -319,9 +324,9 @@ impl DiskSayfasi {
                     let gecmis = b.gecmis.borrow();
                     if let Some(dg) = gecmis.disk_gecmisi(indeks) {
                         let en_buyuk = dg.okuma.en_buyuk().max(dg.yazma.en_buyuk()) as f64;
-                        let tavan_deger = (en_buyuk.max(1024.0 * 1024.0)) * 1.1;
+                        let tavan_deger = (en_buyuk.max(1_000_000.0)) * 1.1;
                         let ayar = CizgiGrafikAyar::otomatik_buyuk(
-                            1024.0 * 1024.0,
+                            1_000_000.0,
                             Some(hiz(tavan_deger as u64, b.dil)),
                         );
                         cizgi_grafik_ciz(
@@ -426,7 +431,7 @@ impl Sayfa for DiskSayfasi {
         grafik.set_draw_func(move |_area, cr, w, h| {
             let palet = RenkPaleti::al(b.palet.get(), b.koyu.get());
             let gecmis = b.gecmis.borrow();
-            let ayar = CizgiGrafikAyar::mini_otomatik(1024.0 * 1024.0);
+            let ayar = CizgiGrafikAyar::mini_otomatik(1_000_000.0);
             cizgi_grafik_ciz(
                 cr,
                 w,

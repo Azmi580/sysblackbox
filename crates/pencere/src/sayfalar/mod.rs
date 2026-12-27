@@ -12,8 +12,10 @@ pub mod gecmis;
 pub mod gpu;
 pub mod islemler;
 pub mod konteyner;
+pub mod oyun;
 pub mod ozet;
 pub mod pil;
+pub mod robotik;
 
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
@@ -229,6 +231,24 @@ const KAYITLAR: &[(&str, SayfaKurucu)] = &[
             b.cizim.clone(),
             b.ayar,
             b.demo,
+            b.bildir.clone(),
+        ))
+    }),
+    ("robotik", |b| {
+        Box::new(robotik::RobotikSayfasi::yeni(
+            b.pencere,
+            b.cizim.clone(),
+            b.ayar,
+            b.demo,
+            b.bildir.clone(),
+        ))
+    }),
+    ("oyun", |b| {
+        Box::new(oyun::OyunSayfasi::yeni(
+            b.pencere,
+            b.cizim.clone(),
+            b.ayar,
+            b.demo_kipi,
             b.bildir.clone(),
         ))
     }),

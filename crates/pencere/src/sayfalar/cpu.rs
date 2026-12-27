@@ -90,36 +90,34 @@ impl CpuSayfasi {
         baslik_satir.append(&durum_rozet.etiket);
         ust_kart.append(&baslik_satir);
 
-        // Büyük yüzde + metrikler
-        let metrik_satir = gtk::Box::new(gtk::Orientation::Horizontal, 24);
+        // Büyük yüzde + metrikler (genişte yan yana, 360 px'te alt alta akar)
+        let metrik_satir = gtk::FlowBox::new();
+        metrik_satir.set_selection_mode(gtk::SelectionMode::None);
+        metrik_satir.set_homogeneous(false);
+        metrik_satir.set_column_spacing(20);
+        metrik_satir.set_row_spacing(8);
+        metrik_satir.set_min_children_per_line(1);
+        metrik_satir.set_max_children_per_line(5);
         metrik_satir.set_margin_top(4);
         metrik_satir.set_margin_bottom(4);
 
         let toplam_yuzde = gtk::Label::new(None);
         toplam_yuzde.set_text("—");
         toplam_yuzde.set_xalign(0.0);
+        toplam_yuzde.set_valign(gtk::Align::Center);
         toplam_yuzde.add_css_class("buyuk-yuzde");
-        metrik_satir.append(&toplam_yuzde);
-
-        let metrik_akisi = gtk::FlowBox::new();
-        metrik_akisi.set_selection_mode(gtk::SelectionMode::None);
-        metrik_akisi.set_hexpand(true);
-        metrik_akisi.set_column_spacing(20);
-        metrik_akisi.set_row_spacing(8);
-        metrik_akisi.set_min_children_per_line(2);
-        metrik_akisi.set_max_children_per_line(4);
+        metrik_satir.insert(&toplam_yuzde, -1);
 
         let sicaklik_blok = MetrikBlok::yeni(m.cpu_sicaklik);
         let guc_blok = MetrikBlok::yeni(m.cpu_guc);
         let yuk_blok = MetrikBlok::yeni(m.cpu_yuk_ortalamasi);
         let acik_kalma_blok = MetrikBlok::yeni(m.cpu_acik_kalma);
 
-        metrik_akisi.insert(&sicaklik_blok.kutu, -1);
-        metrik_akisi.insert(&guc_blok.kutu, -1);
-        metrik_akisi.insert(&yuk_blok.kutu, -1);
-        metrik_akisi.insert(&acik_kalma_blok.kutu, -1);
+        metrik_satir.insert(&sicaklik_blok.kutu, -1);
+        metrik_satir.insert(&guc_blok.kutu, -1);
+        metrik_satir.insert(&yuk_blok.kutu, -1);
+        metrik_satir.insert(&acik_kalma_blok.kutu, -1);
 
-        metrik_satir.append(&metrik_akisi);
         ust_kart.append(&metrik_satir);
 
         // Grafik başlığı
@@ -175,7 +173,7 @@ impl CpuSayfasi {
         cekirdek_izgara.set_selection_mode(gtk::SelectionMode::None);
         cekirdek_izgara.set_column_spacing(8);
         cekirdek_izgara.set_row_spacing(8);
-        cekirdek_izgara.set_min_children_per_line(2);
+        cekirdek_izgara.set_min_children_per_line(1);
         cekirdek_izgara.set_max_children_per_line(8);
         icerik.append(&cekirdek_izgara);
 
@@ -347,6 +345,7 @@ impl CpuSayfasi {
             ad.set_text(&doldur(m.cpu_cekirdek_no, &[("no", &no_s)]));
             ad.set_xalign(0.0);
             ad.set_hexpand(true);
+            ad.set_ellipsize(pango::EllipsizeMode::End);
             ad.add_css_class("kenar-baslik");
 
             let yuzde = gtk::Label::new(None);
@@ -361,11 +360,13 @@ impl CpuSayfasi {
             let frekans = gtk::Label::new(None);
             frekans.set_xalign(0.0);
             frekans.set_hexpand(true);
+            frekans.set_ellipsize(pango::EllipsizeMode::End);
             frekans.add_css_class("soluk-yazi");
             frekans.add_css_class("sayisal");
             frekans.set_visible(false);
 
             let sicaklik_etiket = gtk::Label::new(None);
+            sicaklik_etiket.set_ellipsize(pango::EllipsizeMode::End);
             sicaklik_etiket.add_css_class("soluk-yazi");
             sicaklik_etiket.add_css_class("sayisal");
             sicaklik_etiket.set_visible(false);
