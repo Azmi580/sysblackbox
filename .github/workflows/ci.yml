@@ -50,7 +50,14 @@ jobs:
       - name: Build
         run: cargo build --workspace --all-features --all-targets --locked
       - name: Test
-        run: cargo test --workspace --all-features --locked --no-fail-fast
+        run: |
+          set -o pipefail
+          cargo test --workspace --all-features --locked --no-fail-fast 2>&1 | tee test.log
+      - name: Name the failed tests
+        if: failure()
+        run: |
+          # Kalan testler özette görünsün; günlüğü açmak gerekmesin.
+          grep -E '^test .* FAILED$|panicked at' test.log | head -10 | sed 's/^/::error::/' || true
 
   ros:
     name: ROS bridge
