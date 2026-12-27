@@ -66,7 +66,16 @@ bakımını yapmak gerekir; ilk sürümde yok.
 ### 4. NVIDIA: NVML, çalışma anında yüklenir
 
 `libnvidia-ml.so.1` varsa kullanım, sıcaklık, watt ve VRAM gösterilir; yoksa bölüm gizlenir.
-Sürücü paketin zorunlu bağımlılığı değildir. AMD/Intel GPU'da sistemin verdiği kadarı, sonraki sürümde.
+Sürücü paketin zorunlu bağımlılığı değildir.
+
+**Intel ve AMD** kartlar `/sys/class/drm`, `hwmon` ve `/proc/PID/fdinfo` üzerinden, root'suz okunur:
+
+- Intel kullanım yüzdesi yalnız kullanıcının kendi süreçlerinden toplanır; eksik olabileceği ekranda belirtilir.
+  Intel sıcaklık ve güç vermez.
+- Paylaşımlı kartın kendi belleği yoktur; kullandığı RAM ayrı gösterilir, VRAM gibi sunulmaz.
+- Harici kart uykudaysa okunmaz ki uyanıp pil yemesin; "uykuda" yazılır.
+- Üst barda hangi kartın görüneceği `ust_bar.gpu_secimi` ayarıyla seçilir.
+- Intel UHD 630 ile denendi. AMD, Arc ve uyuyan kart yalnız sahte veriyle sınandı.
 
 ### 5. FPS: MangoHud 0.6.9 ve üstü
 
@@ -310,12 +319,7 @@ Her aşama çalışır durumda biter; sonraki aşama öncekinin denetimi bitmede
 
 Sırası belirlenmedi, şimdi yapılmayacak.
 
-- **Intel ve AMD ekran kartları:** NVIDIA'daki gibi grafikli sayfa; paylaşımlı (Intel UHD/Iris, AMD APU) ve
-  harici AMD kartlar. İki kartlı dizüstünde her kart ayrı gösterilir. Araştırılacak kaynaklar (doğrulanmadı):
-  - AMD: `amdgpu` sürücüsünün `/sys/class/drm` altındaki kullanım, VRAM, saat, sıcaklık ve güç değerleri.
-  - Intel: `/sys/class/drm` altındaki saat hızı; kullanım yüzdesi için işlem başına `/proc/PID/fdinfo`.
-    Toplam kullanım root isteyebilir. Paylaşımlı kartın kendi belleği yoktur, RAM kullanır; ekranda belirtilir.
-  - Eldeki makinede Intel UHD 630 ile denenebilir; AMD için başka makine gerekir.
+- Uzak masaüstü ve sanal makinede sanal ekran kartları.
 
 ## Henüz denenmeyenler
 
