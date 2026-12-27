@@ -1,6 +1,8 @@
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
+pub use ortak::teshis::ros::hiz::HizAyari;
+
 /// Süreler ve sınırlar. Varsayılanlar köprünün saniyede bir `durum` yazmasına göre seçildi.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Ayar {
@@ -50,36 +52,6 @@ impl Default for Ayar {
             gecmis_boyu: 300,
             hiz: HizAyari::default(),
             beklenen_hz: BTreeMap::new(),
-        }
-    }
-}
-
-/// "Beklenen hızdan düşük" kuralının eşikleri.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct HizAyari {
-    /// Bir hızın beklenen sayılması için kararlı kalması gereken süre.
-    pub ogrenme_ms: u64,
-    /// Öğrenirken aynı hız sayılan oynama.
-    pub tolerans_yuzde: f64,
-    /// Kararlı sayılmak için sürenin en az bu kadarı `tolerans_yuzde` içinde geçmeli.
-    pub kararli_yuzde: f64,
-    /// Hız beklenenin en az bu kadar altına inerse düşük sayılır.
-    pub dusus_yuzde: f64,
-    /// Düşük hız bundan kısa sürerse söylenmez.
-    pub en_az_ms: u64,
-    /// Bu kadar süren kararlı düşük hız kalıcı sayılır ve yeni beklenen olur. Geçmişin boyundan kısa olmalı.
-    pub alisma_ms: u64,
-}
-
-impl Default for HizAyari {
-    fn default() -> Self {
-        HizAyari {
-            ogrenme_ms: 30_000,
-            tolerans_yuzde: 15.0,
-            kararli_yuzde: 75.0,
-            dusus_yuzde: 20.0,
-            en_az_ms: 5_000,
-            alisma_ms: 180_000,
         }
     }
 }

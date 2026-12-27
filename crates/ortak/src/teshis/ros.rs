@@ -3,9 +3,12 @@
 //! Aynı anda olmak neden olduğunu göstermez. Bu yüzden sonuç `teshis::Sonuc` değil `EslikEdenDurum`dur ve
 //! önem taşımaz; durumun düşüşten önce de sürüp sürmediği ayrıca söylenir.
 
-use super::{Bakis, Kanit, Sonuc, Tur, EN_UZUN_ARA_MS};
+pub mod hiz;
+
+use super::{Bakis, Kanit, Sonuc, Tur};
 use crate::ayar::TeshisAyari;
 use crate::kayit::{birlestir, Hiz, Kayit};
+use hiz::{HizAyari, Ornek};
 
 /// Topic hızının alışılmış hızın altında kaldığı aralık. Sınırları kayıt aralığı kadar kabadır; köprü hızı
 /// kayan pencerede ölçtüğü için başlangıç ayrıca birkaç saniye geç görünebilir.
@@ -17,7 +20,7 @@ pub struct HizDususu {
     pub bitis_ms: u64,
     /// Verilen son kayıtta hâlâ düşük.
     pub suruyor: bool,
-    /// Yalnız düşüşten önceki kayıtlardan öğrenilen hız.
+    /// Ayarda verilen ya da düşüşten önceki kayıtlardan öğrenilen hız.
     pub beklenen_hz: f64,
     pub en_dusuk_hz: f64,
 }
@@ -60,8 +63,7 @@ pub fn ros_olaylari(kayitlar: &[Kayit], a: &TeshisAyari) -> Vec<RosOlayi> {
     hiz_dususleri(kayitlar, a).into_iter().map(olay).collect()
 }
 
-/// Düzenli hızı olmayan topic'te alışılmış hız öğrenilemez, sonuç boş kalır. Ölçülmeyen süre (uyku, köprünün
-/// kapalı olması, yayıncının gitmesi) düşüşü bitirir. Kalıcı yavaşlatılan topic, düşük kaldığı sürece düşük görünür.
+/// Beklenen hızın kuralı canlı izlemeyle ortaktır: `hiz::degerlendir`.
 pub fn hiz_dususleri(kayitlar: &[Kayit], a: &TeshisAyari) -> Vec<HizDususu> {
     let mut adlar: Vec<&str> =
         kayitlar.iter().filter_map(|k| k.ros.as_ref()).flat_map(|r| &r.topicler).map(|t| t.ad.as_str()).collect();
@@ -77,63 +79,29 @@ fn topic_hizi(k: &Kayit, topic: &str) -> Option<Hiz> {
 }
 
 fn topic_dususleri(kayitlar: &[Kayit], topic: &str, a: &TeshisAyari) -> Vec<HizDususu> {
-    let esik = |beklenen: f64| beklenen * (1.0 - a.ros_dusus_yuzde as f64 / 100.0);
-    let mut hepsi: Vec<HizDususu> = Vec::new();
-    for (i, k) in kayitlar.iter().enumerate() {
-        let bitisik = i > 0 && {
-            let onceki = kayitlar[i - 1].zaman_ms;
-            onceki <= k.zaman_ms && k.baslangic_ms().saturating_sub(onceki) <= EN_UZUN_ARA_MS
-        };
+    let ornek = |k: &Kayit| {
         let hiz = topic_hizi(k, topic);
-        if let Some(d) = hepsi.last_mut().filter(|d| d.suruyor) {
-            match hiz.filter(|h| bitisik && h.ort < esik(d.beklenen_hz)) {
-                Some(h) => {
-                    d.bitis_ms = k.zaman_ms;
-                    d.en_dusuk_hz = d.en_dusuk_hz.min(h.en_az);
-                    continue;
-                }
-                None => d.suruyor = false,
-            }
-        }
-        let Some(h) = hiz else { continue };
-        if let Some(beklenen_hz) = beklenen_hz(&kayitlar[..i], k, topic, a).filter(|b| h.ort < esik(*b)) {
-            hepsi.push(HizDususu {
-                topic: topic.to_owned(),
-                baslangic_ms: k.baslangic_ms(),
-                bitis_ms: k.zaman_ms,
-                suruyor: true,
-                beklenen_hz,
-                en_dusuk_hz: h.en_az,
-            });
-        }
-    }
-    hepsi.retain(|d| d.bitis_ms - d.baslangic_ms >= a.ros_en_az_sn * 1000);
-    hepsi
-}
-
-/// `k`den önceki `ros_gecmis_sn` içinde, küçük oynamalarla en az `ros_ogrenme_sn` korunan en yüksek hız.
-fn beklenen_hz(oncekiler: &[Kayit], k: &Kayit, topic: &str, a: &TeshisAyari) -> Option<f64> {
-    let bas = k.baslangic_ms().saturating_sub(a.ros_gecmis_sn * 1000);
-    let mut hizlar: Vec<(f64, u64)> = oncekiler
-        .iter()
-        .rev()
-        .take_while(|o| o.zaman_ms > bas)
-        .filter_map(|o| Some((topic_hizi(o, topic).filter(|h| h.ort > 0.0)?.ort, o.sure_ms)))
-        .collect();
-    hizlar.sort_by(|x, y| y.0.total_cmp(&x.0));
-    let (mut son, mut sure) = (0, 0u64);
-    for i in 0..hizlar.len() {
-        let alt = hizlar[i].0 * (1.0 - a.ros_tolerans_yuzde as f64 / 100.0);
-        while son < hizlar.len() && hizlar[son].0 >= alt {
-            sure = sure.saturating_add(hizlar[son].1);
-            son += 1;
-        }
-        if sure >= a.ros_ogrenme_sn * 1000 {
-            return Some(hizlar[(i + son) / 2].0);
-        }
-        sure -= hizlar[i].1;
-    }
-    None
+        Ornek { zaman_ms: k.zaman_ms, sure_ms: k.sure_ms, hz: hiz.map(|h| h.ort), en_az_hz: hiz.map(|h| h.en_az) }
+    };
+    let ornekler: Vec<Ornek> = kayitlar.iter().map(ornek).collect();
+    let hiz_ayari = HizAyari {
+        ogrenme_ms: a.ros_ogrenme_sn * 1000,
+        tolerans_yuzde: a.ros_tolerans_yuzde as f64,
+        unutma_ms: a.ros_gecmis_sn * 1000,
+        dusus_yuzde: a.ros_dusus_yuzde as f64,
+        en_az_ms: a.ros_en_az_sn * 1000,
+        ..Default::default()
+    };
+    let sonuc = hiz::degerlendir(&ornekler, &hiz_ayari, a.ros_beklenen_hz.get(topic).copied());
+    let dusus = |d: hiz::Dusus| HizDususu {
+        topic: topic.to_owned(),
+        baslangic_ms: d.baslangic_ms,
+        bitis_ms: d.bitis_ms,
+        suruyor: d.suruyor,
+        beklenen_hz: d.beklenen_hz,
+        en_dusuk_hz: d.en_dusuk_hz,
+    };
+    sonuc.dususler.into_iter().map(dusus).collect()
 }
 
 /// Hız düşerken bilgisayarın durumu. Zamanlar Unix zamanı; pencere canlı izlemede bulduğu düşüşü de verebilir.
@@ -270,6 +238,15 @@ mod testler {
             k.ros.as_mut().unwrap().topicler.insert(0, TopicKaydi { ad: "/a".into(), hz, yas_ms: None });
         }
         assert_eq!(araliklar(&k), [(60, 90, true)]);
+    }
+
+    #[test]
+    fn ayarda_verilen_hiz_kullanilir() {
+        let k = seri(&[(30, Some(3.8))]);
+        assert_eq!(araliklar(&k), []);
+        let a = Ayar::metinden("kara_kutu: {ros_beklenen_hz: {/t: 10}}").teshis;
+        let d = hiz_dususleri(&k, &a);
+        assert!(d.len() == 1 && d[0].suruyor && d[0].beklenen_hz == 10.0);
     }
 
     #[test]
