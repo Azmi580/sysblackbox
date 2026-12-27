@@ -10,11 +10,13 @@ mod islem;
 mod kara_kutu;
 mod kenar;
 mod konteyner;
+mod oyun_durum;
 mod oyun_modu;
 mod pencere;
 mod pil;
 mod rapor;
 mod renk;
+mod robotik_durum;
 mod sayfalar;
 mod teshis_durum;
 mod veri;
@@ -126,7 +128,9 @@ fn main() -> glib::ExitCode {
         );
     });
 
-    uygulama.run()
+    let kod = uygulama.run();
+    robotik_durum::kapanis_gorevlerini_bekle();
+    kod
 }
 
 #[cfg(test)]

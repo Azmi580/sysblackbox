@@ -1092,6 +1092,8 @@ dependencies = [
  "kaynaklar",
  "libadwaita",
  "ortak",
+ "oyun",
+ "robotik",
  "rustix",
  "serde_json",
 ]
