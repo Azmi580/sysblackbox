@@ -10,6 +10,7 @@ use std::fs;
 use std::io;
 use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
 use std::path::{Path, PathBuf};
+use std::sync::LazyLock;
 
 use ortak::kayit::{kayit_klasoru, Kayit};
 use ortak::metin::{doldur, Dil, Metin};
@@ -17,15 +18,19 @@ use oyun::bicim::Ornek;
 use oyun::istatistik::{istatistik, takilmalar, Istatistik, TakilmaAyari};
 use oyun::izleyici::{Durum as IzleyiciDurumu, Kayit as OyunKaydi};
 use oyun::rapor::{rapor, Kanit, Neden, Olcu, Rapor, RaporAyari, SistemOrnegi};
-use oyun::yonerge::{MangoHud, YolHatasi};
+use oyun::yonerge::{onerilen_surum, MangoHud, Surum, YolHatasi, RELEASES};
 
 use crate::bicim::{ondalik, sicaklik, yuzde_tam};
 use crate::kara_kutu::{bellek_yuzde, ZamanNoktasi};
 
 /// Oyun açıldıktan kaç saniye sonra MangoHud kaydının kendiliğinden başlayacağı (tek sabit).
 pub const KAYIT_GECIKME_SN: u32 = 5;
-/// MangoHud kurulum komutu (kullanıcı isterse kopyalar; program kurulum yapmaz).
-pub const MANGOHUD_KURULUM_KOMUTU: &str = "sudo apt install mangohud";
+/// Kurulum için kopyalanan adres (program kurulum yapmaz). Depo komutu değil: 22.04 deposundaki 0.6.5
+/// canlı FPS vermez.
+pub const MANGOHUD_KURULUM_KOMUTU: &str = oyun::yonerge::RELEASES;
+/// Anlık FPS'in ve grafikteki her FPS noktasının ortalandığı en kısa süre: tek karenin FPS'i sabit
+/// 60'ta bile 35 ile 650 arasında oynar.
+const FPS_ORTALAMA_NS: u64 = 500_000_000;
 /// Canlı grafik penceresi: son 2 dakika (nanosaniye).
 pub const GRAFIK_PENCERE_NS: u64 = 120 * 1_000_000_000;
 /// Canlı örnek belleği üst sınırı (~60 bin örnek ≈ 960 KB).
@@ -204,8 +209,10 @@ impl CanliOrnekTamponu {
         self.ornekler.make_contiguous()
     }
 
-    pub fn son_ornek(&self) -> Option<Ornek> {
-        self.ornekler.back().copied()
+    /// Son yarım saniyenin kare sayısı / süresi.
+    pub fn anlik_fps(&mut self) -> Option<f64> {
+        let dilim = self.dilim();
+        aralik_fps(dilim, dilim.last()?.gecen_ns.saturating_sub(FPS_ORTALAMA_NS))
     }
 
     #[cfg(test)]
@@ -226,10 +233,26 @@ pub struct CanliGrafikVeri {
     pub seyreltildi: bool,
 }
 
+/// `bas_ns`den sonra biten karelerin ortalama FPS'i; en az son kare sayılır.
+fn aralik_fps(ornekler: &[Ornek], bas_ns: u64) -> Option<f64> {
+    let ilk = ornekler.partition_point(|o| o.gecen_ns <= bas_ns).min(ornekler.len().checked_sub(1)?);
+    Some(istatistik(&ornekler[ilk..])?.ort_fps.clamp(0.0, 10_000.0))
+}
+
+/// `gecmis`in sonundaki an için FPS noktası; `kova_bas_ns`: sütunun ilk karesi.
+fn fps_nokta_ekle(noktalar: &mut Vec<ZamanNoktasi>, gecmis: &[Ornek], kova_bas_ns: u64) {
+    let Some(son) = gecmis.last() else { return };
+    let bas_ns = son.gecen_ns.saturating_sub(FPS_ORTALAMA_NS).min(kova_bas_ns.saturating_sub(1));
+    if let Some(f) = aralik_fps(gecmis, bas_ns) {
+        noktalar.push(ZamanNoktasi { zaman_ms: son.gecen_ns / 1_000_000, ort: f, tepe: f });
+    }
+}
+
 /// Son `pencere_ns` içindeki örnekleri en çok `sutun` sütuna seyreltir.
 ///
 /// Kısa takılmalar kaybolmasın diye kare süresi serisinde sütunun **en uzun** karesi
-/// `tepe` alanında korunur; `son_ms` son örneğin zamanında sabitlenir (kayıt durunca uzamaz).
+/// `tepe` alanında korunur. FPS noktası sütunun ve en az son yarım saniyenin ortalamasıdır; takılma
+/// FPS'i aşağı çeker. `son_ms` son örneğin zamanında sabitlenir (kayıt durunca uzamaz).
 pub fn grafik_serileri_hazirla(
     ornekler: &[Ornek],
     pencere_ns: u64,
@@ -261,60 +284,31 @@ pub fn grafik_serileri_hazirla(
     let seyreltildi = dilim.len() > sutun;
 
     if !seyreltildi {
-        for o in dilim {
+        for (i, o) in dilim.iter().enumerate() {
             let z = o.gecen_ns / 1_000_000;
-            let f = o.fps().clamp(0.0, 10_000.0);
-            let k = o.kare_ms;
-            fps_noktalar.push(ZamanNoktasi {
-                zaman_ms: z,
-                ort: f,
-                tepe: f,
-            });
+            fps_nokta_ekle(&mut fps_noktalar, &dilim[..=i], o.gecen_ns);
             kare_noktalar.push(ZamanNoktasi {
                 zaman_ms: z,
-                ort: k,
-                tepe: k,
+                ort: o.kare_ms,
+                tepe: o.kare_ms,
             });
         }
     } else {
         let aralik_ms = son_ms.saturating_sub(bas_ms).max(1) as f64;
-        let mut kovalar: Vec<(u64, f64, f64, f64, f64, u32)> =
-            vec![(0, 0.0, 0.0, 0.0, 0.0, 0); sutun];
-        for o in dilim {
-            let z = o.gecen_ns / 1_000_000;
-            let oran = ((z.saturating_sub(bas_ms)) as f64 / aralik_ms).clamp(0.0, 1.0);
-            let idx = ((oran * (sutun - 1) as f64).round() as usize).min(sutun - 1);
-            let f = o.fps().clamp(0.0, 10_000.0);
-            let k = o.kare_ms;
-            let b = &mut kovalar[idx];
-            if b.5 == 0 {
-                b.0 = z;
-                b.2 = f;
-                b.4 = k;
-            } else {
-                b.0 = z;
-                b.2 = b.2.max(f);
-                b.4 = b.4.max(k);
-            }
-            b.1 += f;
-            b.3 += k;
-            b.5 += 1;
-        }
-        for (z, f_top, f_tepe, k_top, k_tepe, n) in kovalar {
-            if n == 0 {
-                continue;
-            }
-            let fn_ = f64::from(n);
-            fps_noktalar.push(ZamanNoktasi {
-                zaman_ms: z,
-                ort: f_top / fn_,
-                tepe: f_tepe,
-            });
+        let sutun_no = |o: &Ornek| {
+            let gecen = (o.gecen_ns / 1_000_000).saturating_sub(bas_ms) as f64;
+            ((gecen / aralik_ms).clamp(0.0, 1.0) * (sutun - 1) as f64).round() as usize
+        };
+        let mut bas = 0;
+        for kova in dilim.chunk_by(|a, b| sutun_no(a) == sutun_no(b)) {
+            let bit = bas + kova.len();
+            fps_nokta_ekle(&mut fps_noktalar, &dilim[..bit], kova[0].gecen_ns);
             kare_noktalar.push(ZamanNoktasi {
-                zaman_ms: z,
-                ort: k_top / fn_,
-                tepe: k_tepe,
+                zaman_ms: dilim[bit - 1].gecen_ns / 1_000_000,
+                ort: kova.iter().map(|o| o.kare_ms).sum::<f64>() / kova.len() as f64,
+                tepe: kova.iter().map(|o| o.kare_ms).fold(0.0, f64::max),
             });
+            bas = bit;
         }
     }
 
@@ -368,10 +362,23 @@ pub fn durum_rozeti(durum: IzleyiciDurumu, m: &'static Metin) -> (&'static str, 
 }
 
 pub fn mangohud_aciklamasi(mh: MangoHud, m: &'static Metin) -> String {
+    static ONERI: LazyLock<Option<Surum>> =
+        LazyLock::new(|| onerilen_surum(&fs::read_to_string("/etc/os-release").unwrap_or_default()));
+    mangohud_metni(mh, *ONERI, m)
+}
+
+/// `oneri`: bu sistemde çalışan sürüm; `None` ise en yenisi.
+fn mangohud_metni(mh: MangoHud, oneri: Option<Surum>, m: &'static Metin) -> String {
+    let nereden = match oneri {
+        Some(s) => doldur(m.oyun_mh_oneri_surum, &[("surum", &s.to_string()), ("adres", RELEASES)]),
+        None => doldur(m.oyun_mh_oneri_yeni, &[("adres", RELEASES)]),
+    };
     match mh {
-        MangoHud::Yok => m.oyun_mh_yok.to_owned(),
+        MangoHud::Yok => format!("{} {nereden}", m.oyun_mh_yok),
         MangoHud::SurumBilinmiyor => m.oyun_mh_bilinmiyor.to_owned(),
-        MangoHud::CanliYok(s) => doldur(m.oyun_mh_canli_yok, &[("surum", &s.to_string())]),
+        MangoHud::CanliYok(s) => {
+            format!("{} {nereden}", doldur(m.oyun_mh_canli_yok, &[("surum", &s.to_string())]))
+        }
         MangoHud::Uygun(s) => doldur(m.oyun_mh_uygun, &[("surum", &s.to_string())]),
     }
 }
@@ -512,7 +519,7 @@ impl DemoOyunUretici {
         let ist = istatistik(dilim);
         let tak = takilmalar(dilim, &TakilmaAyari::default()).len();
         let grafik = grafik_serileri_hazirla(dilim, GRAFIK_PENCERE_NS, GRAFIK_SUTUN);
-        let anlik_fps = self.tampon.son_ornek().map(|o| o.fps());
+        let anlik_fps = self.tampon.anlik_fps();
         CanliOyunOzeti {
             durum: IzleyiciDurumu::Yaziliyor,
             oyun_adi: Some(if self.sorun {
@@ -592,7 +599,6 @@ mod testler {
     use super::*;
     use ortak::kayit::{Deger, GpuKaydi};
     use ortak::metin::metin;
-    use oyun::yonerge::Surum;
     use std::sync::atomic::{AtomicU64, Ordering};
 
     static TEST_SAYAC: AtomicU64 = AtomicU64::new(0);
@@ -777,6 +783,57 @@ mod testler {
         assert!(g2.bas_ms >= 79_000);
         let max_k = g2.kare_noktalar.iter().map(|n| n.tepe).fold(0.0_f64, f64::max);
         assert!(max_k < 20.0);
+    }
+
+    #[test]
+    fn sabit_60_oynamaz_takilma_fps_i_dusurur() {
+        // Sabit 60 FPS ama kareler ikişer ikişer sunuluyor: tek kare 33 ile 1000 FPS arası oynar.
+        let uret = |adet: usize| {
+            let mut gecen_ns = 0;
+            (0..adet)
+                .map(|i| {
+                    let kare_ms = if i == adet / 2 { 300.0 } else if i % 2 == 0 { 1.0 } else { 32.333 };
+                    gecen_ns += (kare_ms * 1e6) as u64;
+                    Ornek { gecen_ns, kare_ms }
+                })
+                .collect::<Vec<_>>()
+        };
+        // Seyreltilmeyen, sütunu dar ve sütunu geniş kayıt.
+        for adet in [200, 600, 6000] {
+            let o = uret(adet);
+            let g = grafik_serileri_hazirla(&o, GRAFIK_PENCERE_NS, GRAFIK_SUTUN);
+            let an = o[adet / 2].gecen_ns / 1_000_000;
+            let dip = g.fps_noktalar.iter().map(|n| n.ort).fold(f64::MAX, f64::min);
+            assert!(dip < 50.0, "{adet}: takılma aşağı görünmeli, dip {dip}");
+            for n in g.fps_noktalar.iter().filter(|n| n.zaman_ms > 600 && !(an..an + 1000).contains(&n.zaman_ms)) {
+                assert!((n.ort - 60.0).abs() < 5.0, "{adet}: {n:?}");
+            }
+            assert!(g.fps_noktalar.iter().filter(|n| n.zaman_ms > 600).all(|n| n.tepe < 66.0));
+            assert!((g.kare_noktalar.iter().map(|n| n.tepe).fold(0.0, f64::max) - 300.0).abs() < 0.01);
+        }
+        let mut t = CanliOrnekTamponu::yeni(1000);
+        assert_eq!(t.anlik_fps(), None);
+        for o in uret(400) {
+            t.ekle_dilim(&[o]);
+        }
+        assert!((t.anlik_fps().unwrap() - 60.0).abs() < 4.0);
+        // Yarım saniyeden uzun takılma: son kare tek başına.
+        let son = t.dilim().last().unwrap().gecen_ns;
+        t.ekle_dilim(&[Ornek { gecen_ns: son + 2_000_000_000, kare_ms: 2000.0 }]);
+        assert!((t.anlik_fps().unwrap() - 0.5).abs() < 0.01);
+    }
+
+    #[test]
+    fn yonerge_surume_ve_sisteme_gore_releases_gosterir() {
+        for m in [metin(Dil::Tr), metin(Dil::En)] {
+            for mh in [MangoHud::Yok, MangoHud::CanliYok(Surum(0, 6, 5))] {
+                let eski = mangohud_metni(mh, Some(Surum(0, 7, 2)), m);
+                assert!(eski.contains("0.7.2") && eski.contains(RELEASES) && !eski.contains('{'), "{eski}");
+                let yeni = mangohud_metni(mh, None, m);
+                assert!(!yeni.contains("0.7.2") && yeni.contains(RELEASES) && !yeni.contains('{'), "{yeni}");
+            }
+            assert!(!mangohud_metni(MangoHud::Uygun(Surum(0, 7, 2)), None, m).contains(RELEASES));
+        }
     }
 
     #[test]

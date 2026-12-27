@@ -23,7 +23,7 @@ use oyun::yonerge::Baslatma;
 use crate::grafik::{zaman_grafik_ciz, ZamanGrafikAyar, ZamanSerisi};
 use crate::oyun_durum::{
     durum_rozeti, fps_bicimle, CanliGrafikVeri, CanliOyunOzeti, DemoOyunUretici, KayitOzeti,
-    KAYIT_GECIKME_SN, MANGOHUD_KURULUM_KOMUTU,
+    KAYIT_GECIKME_SN,
 };
 use crate::renk::RenkPaleti;
 use crate::robotik_durum::ms_bicimle;
@@ -275,11 +275,11 @@ impl OyunSayfasi {
                 }
             })
         };
-        let kurulum_kopyala: Rc<dyn Fn()> = {
+        let kurulum_kopyala: Rc<dyn Fn(&str)> = {
             let p = pencere.clone();
             let b = bildir.clone();
-            Rc::new(move || {
-                p.clipboard().set_text(MANGOHUD_KURULUM_KOMUTU);
+            Rc::new(move |adres: &str| {
+                p.clipboard().set_text(adres);
                 b(m.oyun_komut_kopyalandi);
             })
         };

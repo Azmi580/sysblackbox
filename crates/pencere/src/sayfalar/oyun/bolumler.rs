@@ -3,6 +3,7 @@
 //! - 4. Nasıl kullanılır kartı (MangoHud durumu, kurulum/Steam/kabuk komut kopyalama)
 //! - 5. Oyun kayıtlarını sil kartı (`gtk::MessageDialog` onaylı)
 
+use std::cell::Cell;
 use std::rc::Rc;
 
 use adw::prelude::*;
@@ -240,10 +241,20 @@ impl RaporKarti {
     }
 }
 
+/// Verilen MangoHud durumunda indirme/güncelleme için panoya kopyalanacak adres (yoksa `None`).
+pub fn mangohud_kopyalanacak_adres(mh: MangoHud) -> Option<&'static str> {
+    match mh {
+        MangoHud::Yok | MangoHud::CanliYok(_) => Some(MANGOHUD_KURULUM_KOMUTU),
+        MangoHud::SurumBilinmiyor | MangoHud::Uygun(_) => None,
+    }
+}
+
 pub struct NasilKullanilirKarti {
     pub kok: gtk::Box,
     durum_etiket: gtk::Label,
     kurulum_kutu: gtk::Box,
+    kurulum_komut: gtk::Label,
+    kopyalanacak: Rc<Cell<Option<&'static str>>>,
     baslatma_bolum: gtk::Box,
     steam_dugme: gtk::Button,
     kabuk_dugme: gtk::Button,
@@ -257,7 +268,7 @@ impl NasilKullanilirKarti {
         dil: Dil,
         demo: bool,
         yeniden_bak: Rc<dyn Fn()>,
-        kurulum_kopyala: Rc<dyn Fn()>,
+        kurulum_kopyala: Rc<dyn Fn(&str)>,
         steam_kopyala: Rc<dyn Fn()>,
         kabuk_kopyala: Rc<dyn Fn()>,
     ) -> Self {
@@ -285,7 +296,8 @@ impl NasilKullanilirKarti {
         durum_etiket.set_wrap(true);
         kok.append(&durum_etiket);
 
-        // Yalnız MangoHud kurulu değilse görünen kurulum satırı (360 px'te alt satıra akar)
+        // MangoHud kurulu değilse ya da eski sürümdeyse görünen indirme satırı (360 px'te alt satıra akar)
+        let kopyalanacak: Rc<Cell<Option<&'static str>>> = Rc::new(Cell::new(None));
         let kurulum_kutu = gtk::Box::new(gtk::Orientation::Vertical, 6);
         kurulum_kutu.set_visible(false);
         let kurulum_akis = gtk::FlowBox::new();
@@ -306,7 +318,14 @@ impl NasilKullanilirKarti {
 
         let kurulum_dugme = gtk::Button::with_label(m.oyun_kurulum_kopyala);
         kurulum_dugme.set_halign(gtk::Align::End);
-        kurulum_dugme.connect_clicked(move |_| kurulum_kopyala());
+        {
+            let kopya_k = kopyalanacak.clone();
+            kurulum_dugme.connect_clicked(move |_| {
+                if let Some(adres) = kopya_k.get() {
+                    kurulum_kopyala(adres);
+                }
+            });
+        }
 
         kurulum_akis.insert(&kurulum_komut, -1);
         kurulum_akis.insert(&kurulum_dugme, -1);
@@ -388,6 +407,8 @@ impl NasilKullanilirKarti {
             kok,
             durum_etiket,
             kurulum_kutu,
+            kurulum_komut,
+            kopyalanacak,
             baslatma_bolum,
             steam_dugme,
             kabuk_dugme,
@@ -434,9 +455,13 @@ impl NasilKullanilirKarti {
     pub fn mangohud_guncelle(&self, mh: MangoHud) {
         let m = metin(self.dil);
         self.durum_etiket.set_text(&mangohud_aciklamasi(mh, m));
-        let kurulu = !matches!(mh, MangoHud::Yok);
-        self.kurulum_kutu.set_visible(!kurulu);
-        self.baslatma_bolum.set_visible(kurulu);
+        let adres = mangohud_kopyalanacak_adres(mh);
+        self.kopyalanacak.set(adres);
+        if let Some(a) = adres {
+            self.kurulum_komut.set_text(a);
+        }
+        self.kurulum_kutu.set_visible(adres.is_some());
+        self.baslatma_bolum.set_visible(!matches!(mh, MangoHud::Yok));
     }
 
     pub fn hata_goster(&self, hata: Option<&str>) {
@@ -552,4 +577,27 @@ pub fn silme_onayi_goster<F: Fn() + 'static>(
 fn saat_bicimle(zaman_ms: u64) -> Option<String> {
     let dt = glib::DateTime::from_unix_local((zaman_ms / 1000) as i64).ok()?;
     Some(format!("{:02}:{:02}:{:02}", dt.hour(), dt.minute(), dt.second()))
+}
+
+#[cfg(test)]
+mod testler {
+    use super::*;
+    use oyun::yonerge::{Surum, RELEASES};
+
+    #[test]
+    fn mangohud_kopyalanacak_adres_durumlara_gore_secilir() {
+        assert_eq!(mangohud_kopyalanacak_adres(MangoHud::Yok), Some(RELEASES));
+        assert_eq!(
+            mangohud_kopyalanacak_adres(MangoHud::CanliYok(Surum(0, 6, 5))),
+            Some(RELEASES)
+        );
+        assert_eq!(
+            mangohud_kopyalanacak_adres(MangoHud::SurumBilinmiyor),
+            None
+        );
+        assert_eq!(
+            mangohud_kopyalanacak_adres(MangoHud::Uygun(Surum(0, 8, 1))),
+            None
+        );
+    }
 }
